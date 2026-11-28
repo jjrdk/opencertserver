@@ -106,7 +106,10 @@ public static class ValidatorPipelineExtensions
     /// <paramref name="options"/> (phase order, per-validator <c>Enabled</c> / <c>Phase</c> / <c>Order</c>) when
     /// supplied. Call this after registering the validators.
     /// </summary>
-    public static IServiceCollection AddValidatorPipeline(this IServiceCollection services, ValidatorOptions? options = null)
+    public static IServiceCollection AddValidatorPipeline(
+        this IServiceCollection services,
+        ITransformCertificateRequests? transformer = null,
+        ValidatorOptions? options = null)
     {
         services.AddSingleton<IValidatorPipeline>(sp =>
         {
@@ -121,12 +124,14 @@ public static class ValidatorPipelineExtensions
 
             registrations.AddRange(sp.GetServices<ValidatorRegistration>());
             var phaseOrder = options?.Phases ?? ValidatorPipeline.DefaultPhaseOrder;
-            return ValidatorPipeline.Create(phaseOrder, ApplyOptions(registrations, options));
+            return ValidatorPipeline.Create(phaseOrder, transformer, ApplyOptions(registrations, options));
         });
         return services;
     }
 
-    private static ValidatorRegistration[] ApplyOptions(List<ValidatorRegistration> registrations, ValidatorOptions? options)
+    private static ValidatorRegistration[] ApplyOptions(
+        List<ValidatorRegistration> registrations,
+        ValidatorOptions? options)
     {
         if (options is null)
         {

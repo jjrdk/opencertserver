@@ -67,6 +67,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
             new NullLogger<CertificateAuthority>(),
+            null,
             new CaExtensionValidation(caProfileSet, NullLogger<CaExtensionValidation>.Instance),
             new DistinguishedNameValidation(NullLogger<DistinguishedNameValidation>.Instance),
             new OwnCertificateValidation(caProfileSet, store, NullLogger<OwnCertificateValidation>.Instance),
@@ -764,6 +765,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
             new NullLogger<CertificateAuthority>(),
+            null,
             new OwnCertificateValidation(caProfileSet, store, NullLogger<OwnCertificateValidation>.Instance));
         return (authority, issuer);
     }
@@ -797,6 +799,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
             new NullLogger<CertificateAuthority>(),
+            null,
             new CaExtensionValidation(caProfileSet, NullLogger<CaExtensionValidation>.Instance),
             new DistinguishedNameValidation(NullLogger<DistinguishedNameValidation>.Instance),
             new OwnCertificateValidation(caProfileSet, store, NullLogger<OwnCertificateValidation>.Instance),

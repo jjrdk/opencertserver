@@ -159,7 +159,7 @@ public sealed partial class ValidatorPipelineSteps
             registrations.Add(new ValidatorRegistration(validator.Phase.ToString(), validator.Phase, i, validator));
         }
 
-        return ValidatorPipeline.Create(registrations.ToArray());
+        return ValidatorPipeline.Create(null, registrations.ToArray());
     }
 
     private void AddValidator(ValidatorPhase phase, ValidatorBehaviour behaviour, bool shortCircuit = true, string? annotation = null)

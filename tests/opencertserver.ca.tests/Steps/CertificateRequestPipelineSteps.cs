@@ -82,6 +82,7 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
         var authority = constructor == "request-validator"
             ? new CertificateAuthority(configuration, _store, new AcceptChain(),
                 new RandomNumberCertificateIdGenerator(), NullLogger<CertificateAuthority>.Instance,
+                null,
                 _validators.ToArray())
             : new CertificateAuthority(configuration, _store, new AcceptChain(),
                 new RandomNumberCertificateIdGenerator(), NullLogger<CertificateAuthority>.Instance,

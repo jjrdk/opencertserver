@@ -1,80 +1,6 @@
+using System.Security.Cryptography.X509Certificates;
+
 namespace OpenCertServer.Ca.Utils.Ca;
-
-/// <summary>
-/// A validator together with the phase and order the <see cref="ValidatorPipeline"/> should run it in, plus the
-/// operator/config <c>name</c> used to bind per-validator settings (e.g. <c>Validators__&lt;Name&gt;__Enabled</c>).
-/// </summary>
-public sealed record ValidatorRegistration(
-    string Name,
-    ValidatorPhase Phase,
-    int Order,
-    IValidateCertificateRequests Validator);
-
-/// <summary>
-/// The result of running an <see cref="IValidatorPipeline"/>.
-/// </summary>
-/// <param name="Status">
-/// <see cref="ValidationOutcome.Passed"/> when every validator passed, <see cref="ValidationOutcome.Rejected"/> when
-/// a validator objected (see <see cref="Reasons"/>), or <see cref="ValidationOutcome.NeedsApproval"/> when a validator
-/// requested approval and nothing rejected.
-/// </param>
-/// <param name="Reasons">The rejection reasons (empty when not rejected), joined by the caller.</param>
-/// <param name="Annotations">Annotations recorded by validators (e.g. <see cref="ValidationResult.NeedsApprovalAnnotation"/>).</param>
-public sealed record ValidatorPipelineResult(
-    ValidationOutcome Status,
-    IReadOnlyList<string> Reasons,
-    IReadOnlyList<string> Annotations)
-{
-    /// <summary>A passing pipeline result.</summary>
-    public static readonly ValidatorPipelineResult Passed =
-        new(ValidationOutcome.Passed, [], []);
-
-    /// <summary>True when the pipeline rejected the request.</summary>
-    public bool IsRejected => Status == ValidationOutcome.Rejected;
-
-    /// <summary>True when the pipeline passed (no rejection, no approval request).</summary>
-    public bool IsApproved => Status == ValidationOutcome.Passed;
-
-    /// <summary>True when the pipeline requested human approval (and nothing rejected).</summary>
-    public bool RequiresApproval => Status == ValidationOutcome.NeedsApproval;
-
-    internal static ValidatorPipelineResult From(IReadOnlyList<string> reasons, IReadOnlyList<string> annotations)
-    {
-        var status = reasons.Count > 0
-            ? ValidationOutcome.Rejected
-            : annotations.Contains(ValidationResult.NeedsApprovalAnnotation)
-                ? ValidationOutcome.NeedsApproval
-                : ValidationOutcome.Passed;
-        return new(status, reasons, annotations);
-    }
-}
-
-/// <summary>
-/// The ordered, phased validator pipeline. Pre-sign phases (<see cref="ValidatorPhase.Approval"/> through
-/// <see cref="ValidatorPhase.PreSign"/>) run before a request is signed; <see cref="ValidatorPhase.Post"/> runs after
-/// signing (the issued certificate is supplied to the validators).
-///
-/// <para>
-/// A <see cref="ValidationResult.ShortCircuit"/> rejection stops the pipeline immediately; a non-short-circuiting
-/// rejection (aggregate mode, e.g. the historical request validators) is recorded and the pipeline continues, so all
-/// validators run and their errors are joined — preserving the pre-pipeline behaviour.
-/// </para>
-///
-/// Hook points: <c>BeforeIssue</c> = <see cref="RunPre"/> (the pre-sign phases), the <see cref="ValidatorPhase.PreSign"/>
-/// phase is the last pre-sign gate, and <c>PostIssue</c> = <see cref="RunPost"/> (the <see cref="ValidatorPhase.Post"/>
-/// phase).
-/// </summary>
-public interface IValidatorPipeline
-{
-    /// <summary>Run the pre-sign phases (Approval, Data, Issuance, PreSign) — the <c>BeforeIssue</c> / <c>PreSign</c> gate.</summary>
-    Task<ValidatorPipelineResult> RunPre(PreIssuingContext context, CancellationToken cancellationToken = default);
-
-    /// <summary>Run the post-issue phase (Post) — the <c>PostIssue</c> hook. Call after the certificate is signed and
-    /// with <see cref="PostIssuingContext.IssuedCertificate"/> set.</summary>
-    Task<ValidatorPipelineResult> RunPost(PostIssuingContext context, CancellationToken cancellationToken = default);
-
-    Task<ValidatorPipelineResult> RunRevoke(RevokeContext context, CancellationToken cancellationToken = default);
-}
 
 /// <summary>
 /// The default <see cref="IValidatorPipeline"/> implementation. Validators are grouped by phase and run in the
@@ -92,9 +18,14 @@ public sealed class ValidatorPipeline : IValidatorPipeline
 
     private readonly Dictionary<ValidatorPhase, List<ValidatorRegistration>> _byPhase;
     private readonly IReadOnlyList<ValidatorPhase> _phaseOrder;
+    private readonly ITransformCertificateRequests _transformer;
 
-    private ValidatorPipeline(IReadOnlyList<ValidatorPhase> phaseOrder, params ValidatorRegistration[] registrations)
+    private ValidatorPipeline(
+        IReadOnlyList<ValidatorPhase> phaseOrder,
+        ITransformCertificateRequests? transformer = null,
+        params ValidatorRegistration[] registrations)
     {
+        _transformer = transformer ?? NullTransformer.Instance;
         _phaseOrder = phaseOrder.Count > 0 ? phaseOrder : DefaultPhaseOrder;
         _byPhase = new();
         foreach (var registration in registrations)
@@ -115,14 +46,17 @@ public sealed class ValidatorPipeline : IValidatorPipeline
     }
 
     /// <summary>Build a pipeline from registrations, using the default (fixed) phase order.</summary>
-    public static ValidatorPipeline Create(params ValidatorRegistration[] registrations) =>
-        new(DefaultPhaseOrder, registrations);
+    public static ValidatorPipeline Create(
+        ITransformCertificateRequests? transformer = null,
+        params ValidatorRegistration[] registrations) =>
+        new(DefaultPhaseOrder, transformer, registrations);
 
     /// <summary>Build a pipeline from registrations, using an explicit phase order (config <c>Validators__Phases</c>).</summary>
     public static ValidatorPipeline Create(
         IReadOnlyList<ValidatorPhase> phaseOrder,
+        ITransformCertificateRequests? transformer = null,
         params ValidatorRegistration[] registrations) =>
-        new(phaseOrder, registrations);
+        new(phaseOrder, transformer, registrations);
 
     /// <summary>
     /// Build registrations for the historical request validators. They run in the
@@ -149,11 +83,12 @@ public sealed class ValidatorPipeline : IValidatorPipeline
 
     /// <summary>Build a default pipeline from a set of legacy <see cref="IValidateCertificateRequests"/> validators.</summary>
     public static ValidatorPipeline FromCertificateRequestValidators(
+        ITransformCertificateRequests? transformer = null,
         params IValidateCertificateRequests[] validators) =>
-        Create([.. FromCertificateRequestRegistrations(validators)]);
+        Create(transformer, [.. FromCertificateRequestRegistrations(validators)]);
 
     /// <summary>Run a single set of phases, recording rejections and annotations.</summary>
-    private async Task<ValidatorPipelineResult> RunPhasesAsync(
+    private async Task<ValidatorPipelineResult> RunPhases(
         IssuingContext context,
         IEnumerable<ValidatorPhase> phases,
         CancellationToken cancellationToken)
@@ -209,23 +144,44 @@ public sealed class ValidatorPipeline : IValidatorPipeline
     }
 
     /// <inheritdoc/>
-    public Task<ValidatorPipelineResult> RunPre(
+    public async Task<ValidatorPipelineResult> RunPre(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)
     {
+        var (result, transformed) = await _transformer.Transform(TransformContext.Create(
+            context.Request, context.Profile, context.Requestor, cancellationToken));
+        if (!result.IsPassed)
+        {
+            return ValidatorPipelineResult.From([result.Reason ?? "Request transformation failed."],
+                context.Annotations);
+        }
+
         var preSignPhases = _phaseOrder.TakeWhile(phase => phase != ValidatorPhase.Post);
-        return RunPhasesAsync(context, preSignPhases, cancellationToken);
+        return await RunPhases(context, preSignPhases, cancellationToken);
     }
 
     /// <inheritdoc/>
     public Task<ValidatorPipelineResult> RunPost(
         PostIssuingContext context,
         CancellationToken cancellationToken = default) =>
-        RunPhasesAsync(context, [ValidatorPhase.Post], cancellationToken);
+        RunPhases(context, [ValidatorPhase.Post], cancellationToken);
 
     /// <inheritdoc/>
     public Task<ValidatorPipelineResult> RunRevoke(
         RevokeContext context,
         CancellationToken cancellationToken = default) =>
-        RunPhasesAsync(context, [ValidatorPhase.Revocation], cancellationToken);
+        RunPhases(context, [ValidatorPhase.Revocation], cancellationToken);
+
+    private class NullTransformer : ITransformCertificateRequests
+    {
+        private NullTransformer()
+        {
+
+        }
+
+        internal static readonly NullTransformer Instance = new();
+
+        public Task<(ValidationResult, CertificateRequest)> Transform(TransformContext context) =>
+            Task.FromResult((ValidationResult.Passed, context.Request));
+    }
 }

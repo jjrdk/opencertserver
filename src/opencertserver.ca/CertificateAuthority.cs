@@ -45,6 +45,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <param name="x509ChainValidation">The X509 chain validation.</param>
     /// <param name="certificateIdGenerator">The certificate ID generator.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="transformer"></param>
     /// <param name="validators">The request validators to run through the pipeline, or the built-in set when empty.</param>
     /// <exception cref="ArgumentException"></exception>
     public CertificateAuthority(
@@ -53,6 +54,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         IValidateX509Chains x509ChainValidation,
         IGenerateCertificateId certificateIdGenerator,
         ILogger<CertificateAuthority> logger,
+        ITransformCertificateRequests? transformer = null,
         params IValidateCertificateRequests[] validators)
     {
         _config = config;
@@ -71,7 +73,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
                 new KeyCrlSignatureValidation(_config.Profiles, NullLogger<KeyCrlSignatureValidation>.Instance),
                 new AuthenticatedSubjectValidation(NullLogger<AuthenticatedSubjectValidation>.Instance),
             ];
-        _pipeline = ValidatorPipeline.FromCertificateRequestValidators(requestValidators);
+        _pipeline = ValidatorPipeline.FromCertificateRequestValidators(transformer, requestValidators);
     }
 
     /// <summary>
