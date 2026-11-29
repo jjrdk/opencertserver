@@ -14,14 +14,12 @@ public class PostIssuingContext : IssuingContext
         X509Certificate2 issuedCertificate,
         string? profile,
         ClaimsIdentity? requestor,
-        string? requestId = null,
-        CancellationToken cancellationToken = default) =>
+        string? requestId = null) =>
         new()
         {
             IssuedCertificate = issuedCertificate,
             Profile = profile,
             Requestor = requestor,
-            RequestId = requestId,
-            CancellationToken = cancellationToken,
+            RequestId = requestId
         };
 }

@@ -22,15 +22,13 @@ public class PreIssuingContext : IssuingContext
         string? profile,
         ClaimsIdentity? requestor,
         X509Certificate2? reenrollingFrom = null,
-        string? requestId = null,
-        CancellationToken cancellationToken = default) =>
+        string? requestId = null) =>
         new()
         {
             Request = request,
             Profile = profile,
             Requestor = requestor,
             ReenrollingFrom = reenrollingFrom,
-            RequestId = requestId,
-            CancellationToken = cancellationToken,
+            RequestId = requestId
         };
 }

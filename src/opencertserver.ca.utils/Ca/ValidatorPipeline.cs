@@ -93,8 +93,7 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         IEnumerable<ValidatorPhase> phases,
         CancellationToken cancellationToken)
     {
-        var token = cancellationToken == CancellationToken.None ? context.CancellationToken : cancellationToken;
-        token.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
         var reasons = new List<string>();
         foreach (var phase in phases)
         {
@@ -103,16 +102,10 @@ public sealed class ValidatorPipeline : IValidatorPipeline
                 continue;
             }
 
-            foreach (var (name, _, _, validator) in validators)
+            foreach (var (name, _, _, validator) in validators.OrderBy(x => x.Order))
             {
-                token.ThrowIfCancellationRequested();
-                var result = phase switch
-                {
-                    ValidatorPhase.Post => await validator.Validate(context, token)
-                        .ConfigureAwait(false),
-                    ValidatorPhase.Revocation => await validator.Validate(context, token).ConfigureAwait(false),
-                    _ => await validator.Validate(context, token).ConfigureAwait(false)
-                };
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = await validator.Validate(context, cancellationToken).ConfigureAwait(false);
                 if (result.IsError)
                 {
                     reasons.Add(result.Reason ?? $"Validator {name} rejected the request.");
@@ -148,15 +141,22 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         PreIssuingContext context,
         CancellationToken cancellationToken = default)
     {
-        var (result, transformed) = await _transformer.Transform(TransformContext.Create(
-            context.Request, context.Profile, context.Requestor, cancellationToken));
+        var (result, transformed) = await _transformer.Transform(
+            TransformContext.Create(
+                context.Request,
+                context.Profile,
+                context.Requestor),
+            cancellationToken);
         if (!result.IsPassed)
         {
-            return ValidatorPipelineResult.From([result.Reason ?? "Request transformation failed."],
+            return ValidatorPipelineResult.From(
+                [result.Reason ?? "Request transformation failed."],
                 context.Annotations);
         }
 
         var preSignPhases = _phaseOrder.TakeWhile(phase => phase != ValidatorPhase.Post);
+        context = PreIssuingContext.Create(transformed, context.Profile, context.Requestor, context.ReenrollingFrom,
+            context.RequestId);
         return await RunPhases(context, preSignPhases, cancellationToken);
     }
 
@@ -176,12 +176,13 @@ public sealed class ValidatorPipeline : IValidatorPipeline
     {
         private NullTransformer()
         {
-
         }
 
         internal static readonly NullTransformer Instance = new();
 
-        public Task<(ValidationResult, CertificateRequest)> Transform(TransformContext context) =>
+        public Task<(ValidationResult, CertificateRequest)> Transform(
+            TransformContext context,
+            CancellationToken cancellationToken) =>
             Task.FromResult((ValidationResult.Passed, context.Request));
     }
 }

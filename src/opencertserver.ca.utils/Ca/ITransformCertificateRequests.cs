@@ -8,5 +8,7 @@ namespace OpenCertServer.Ca.Utils.Ca;
 public interface ITransformCertificateRequests
 {
     /// <summary>Builds a request using trusted inventory mappings and checks whether preparation is possible.</summary>
-    Task<(ValidationResult, CertificateRequest)> Transform(TransformContext context);
+    Task<(ValidationResult, CertificateRequest)> Transform(
+        TransformContext context,
+        CancellationToken cancellationToken = default);
 }

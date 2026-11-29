@@ -186,7 +186,6 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
         {
             state.AssertContext(context.Request, context.Profile, context.Requestor, context.ReenrollingFrom,
                 cancellationToken);
-            Assert.Equal(state._cancellation.Token, context.CancellationToken);
             state._executed.Add("context");
             return Task.FromResult(state._contextResult);
         }

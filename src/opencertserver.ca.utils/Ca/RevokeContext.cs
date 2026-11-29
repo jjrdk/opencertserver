@@ -16,14 +16,12 @@ public sealed class RevokeContext : IssuingContext
         string? profile,
         ClaimsIdentity? requestor,
         X509Certificate2 issuedCertificate,
-        string? requestId = null,
-        CancellationToken cancellationToken = default) =>
+        string? requestId = null) =>
         new()
         {
             Profile = profile,
             Requestor = requestor,
             IssuedCertificate = issuedCertificate,
-            RequestId = requestId,
-            CancellationToken = cancellationToken,
+            RequestId = requestId
         };
 }

@@ -318,8 +318,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
-                ], "test"),
-                cancellationToken: TestContext.Current.CancellationToken),
+                ], "test")),
             TestContext.Current.CancellationToken);
 
         Assert.True(result.IsError);
@@ -350,8 +349,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
-                ], "test"),
-                cancellationToken: TestContext.Current.CancellationToken),
+                ], "test")),
             TestContext.Current.CancellationToken);
 
         Assert.False(result.IsError);
@@ -376,8 +374,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
-                ], "test"),
-                cancellationToken: TestContext.Current.CancellationToken),
+                ], "test")),
             TestContext.Current.CancellationToken);
 
         Assert.True(result.IsError);
@@ -409,8 +406,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
-                ], "test"),
-                cancellationToken: TestContext.Current.CancellationToken),
+                ], "test")),
             TestContext.Current.CancellationToken);
 
         Assert.True(result.IsError);
@@ -436,8 +432,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             PreIssuingContext.Create(
                 req,
                 profile: null,
-                requestor: new ClaimsIdentity([], "test"),
-                cancellationToken: TestContext.Current.CancellationToken),
+                requestor: new ClaimsIdentity([], "test")),
             TestContext.Current.CancellationToken);
 
         Assert.False(result.IsError);
@@ -624,8 +619,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                 profile: "rsa",
                 reenrollingFrom: previous,
                 requestId: null,
-                requestor: null,
-                cancellationToken: TestContext.Current.CancellationToken),
+                requestor: null),
             TestContext.Current.CancellationToken);
 
         Assert.False(error.IsError);

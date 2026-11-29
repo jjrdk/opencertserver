@@ -193,7 +193,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         var profile = await _config.Profiles.GetProfile(profileName, cancellationToken).ConfigureAwait(false);
         await _config.ValidateCrlUrlsAsync(cancellationToken).ConfigureAwait(false);
         var context = PreIssuingContext.Create(
-            request, profileName, requestor, reenrollingFrom, cancellationToken: cancellationToken);
+            request, profileName, requestor, reenrollingFrom);
         var validationResult = await _pipeline.RunPre(context, cancellationToken).ConfigureAwait(false);
         if (!validationResult.IsApproved)
         {
@@ -231,8 +231,12 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
 
         var postResult = await _pipeline
             .RunPost(
-                PostIssuingContext.Create(cert, context.Profile, context.Requestor, context.RequestId,
-                    context.CancellationToken), cancellationToken).ConfigureAwait(false);
+                PostIssuingContext.Create(
+                    cert,
+                    context.Profile,
+                    context.Requestor,
+                    context.RequestId),
+                cancellationToken).ConfigureAwait(false);
         if (!postResult.IsApproved)
         {
             LogCouldNotValidateRequest();

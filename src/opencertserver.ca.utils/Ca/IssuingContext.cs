@@ -13,9 +13,6 @@ public class IssuingContext
     /// <summary>The request-id (from T03) when present, otherwise <c>null</c>.</summary>
     public string? RequestId { get; init; }
 
-    /// <summary>The cancellation token for the operation.</summary>
-    public CancellationToken CancellationToken { get; init; }
-
     /// <summary>
     /// Annotations accumulated by earlier validators (e.g. <see cref="ValidationResult.NeedsApprovalAnnotation"/>).
     /// Earlier validators may append; later validators read the current contents.

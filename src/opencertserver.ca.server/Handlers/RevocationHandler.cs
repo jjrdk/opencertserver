@@ -126,8 +126,8 @@ public static class RevocationHandler
                             identity.NameClaimType,
                             identity.RoleClaimType);
                         var validationResult = await validatorPipeline.RunRevoke(
-                            RevokeContext.Create(profileName, requestor, targetCertificate, null,
-                                context.RequestAborted)).ConfigureAwait(false);
+                            RevokeContext.Create(profileName, requestor, targetCertificate),
+                            context.RequestAborted).ConfigureAwait(false);
                         if (validationResult.IsApproved)
                         {
                             isRaAuthorized = true;

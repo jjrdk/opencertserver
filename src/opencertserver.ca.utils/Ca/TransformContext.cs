@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace OpenCertServer.Ca.Utils.Ca;
 
-public sealed class TransformContext
+public class TransformContext
     : IssuingContext
 {
     public CertificateRequest Request { get; init; } = null!;
@@ -11,13 +11,11 @@ public sealed class TransformContext
     public static TransformContext Create(
         CertificateRequest request,
         string? profile,
-        ClaimsIdentity? requestor,
-        CancellationToken cancellationToken = default) =>
+        ClaimsIdentity? requestor) =>
         new()
         {
             Request = request,
             Profile = profile,
-            Requestor = requestor,
-            CancellationToken = cancellationToken
+            Requestor = requestor
         };
 }
