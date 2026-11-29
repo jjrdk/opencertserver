@@ -136,27 +136,24 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         return ValidatorPipelineResult.From(reasons, context.Annotations);
     }
 
+    public async Task<TransformResult> TransformRequest(
+        TransformContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var (result, transformed) = await _transformer.Transform(context, cancellationToken);
+
+        return !result.IsPassed
+            ? TransformResult.Failed(result.Reason ?? "Request transformation failed.", transformed)
+            : TransformResult.Passed(transformed);
+    }
+
     /// <inheritdoc/>
     public async Task<ValidatorPipelineResult> RunPre(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)
     {
-        var (result, transformed) = await _transformer.Transform(
-            TransformContext.Create(
-                context.Request,
-                context.Profile,
-                context.Requestor),
-            cancellationToken);
-        if (!result.IsPassed)
-        {
-            return ValidatorPipelineResult.From(
-                [result.Reason ?? "Request transformation failed."],
-                context.Annotations);
-        }
-
         var preSignPhases = _phaseOrder.TakeWhile(phase => phase != ValidatorPhase.Post);
-        context = PreIssuingContext.Create(transformed, context.Profile, context.Requestor, context.ReenrollingFrom,
-            context.RequestId);
+
         return await RunPhases(context, preSignPhases, cancellationToken);
     }
 

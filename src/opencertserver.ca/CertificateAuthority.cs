@@ -190,10 +190,19 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         DateTimeOffset? notAfter,
         CancellationToken cancellationToken)
     {
+        var transformContext = TransformContext.Create(request, profileName, requestor);
+        var transformResult = await _pipeline.TransformRequest(transformContext, cancellationToken).ConfigureAwait(false);
+        if (!transformResult.IsPassed)
+        {
+            LogCouldNotValidateRequest();
+            return new SignCertificateResponse.Error(false, transformResult.Error ?? "Certificate request transformation failed.");
+        }
+
+        request = transformResult.Request!;
         var profile = await _config.Profiles.GetProfile(profileName, cancellationToken).ConfigureAwait(false);
         await _config.ValidateCrlUrlsAsync(cancellationToken).ConfigureAwait(false);
-        var context = PreIssuingContext.Create(
-            request, profileName, requestor, reenrollingFrom);
+
+        var context = PreIssuingContext.Create(request, profileName, requestor, reenrollingFrom);
         var validationResult = await _pipeline.RunPre(context, cancellationToken).ConfigureAwait(false);
         if (!validationResult.IsApproved)
         {
@@ -721,7 +730,6 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <inheritdoc/>
     public void Dispose()
     {
-        _config.Dispose();
         _certificateIdGenerator.Dispose();
     }
 
@@ -915,14 +923,14 @@ public sealed class AuthenticatedSubjectRequestValueConverter : ICertificateRequ
                 var sanValue = name switch
                 {
                     {
-                        Type: GeneralName.GeneralNameType.Rfc822Name or GeneralName.GeneralNameType.DnsName,
-                        Value: AsnString asnString
-                    }
+                            Type: GeneralName.GeneralNameType.Rfc822Name or GeneralName.GeneralNameType.DnsName,
+                            Value: AsnString asnString
+                        }
                         => asnString.Value,
                     {
-                        Type: GeneralName.GeneralNameType.OtherName,
-                        Value: OtherName { TypeId: Oids.UserPrincipalName } otherName
-                    }
+                            Type: GeneralName.GeneralNameType.OtherName,
+                            Value: OtherName { TypeId: Oids.UserPrincipalName } otherName
+                        }
                         => otherName.StringValue,
                     _ => null
                 };

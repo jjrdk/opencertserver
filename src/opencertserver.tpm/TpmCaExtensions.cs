@@ -64,7 +64,7 @@ public static class TpmCaExtensions
         services.AddSingleton<ICertificateRequestValueConverter, AuthenticatedSubjectRequestValueConverter>();
         // Assemble the phased validator pipeline (T09) from the registered request validators.
         services.AddValidatorPipeline();
-        services.AddSingleton<ICertificateAuthority>(sp =>
+        services.AddScoped<ICertificateAuthority>(sp =>
             new CertificateAuthority(
                 sp.GetRequiredService<CaConfiguration>(),
                 sp.GetRequiredService<IStoreCertificates>(),

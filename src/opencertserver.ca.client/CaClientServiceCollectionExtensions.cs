@@ -31,7 +31,7 @@ public static class CaClientServiceCollectionExtensions
                 return handler;
             });
 
-        services.AddSingleton<ICertificateAuthority>(sp =>
+        services.AddScoped<ICertificateAuthority>(sp =>
             new RemoteCertificateAuthority(sp.GetRequiredService<CaClient>(), revokeIdentity));
 
         return services;

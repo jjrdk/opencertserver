@@ -106,16 +106,10 @@ public static class Extensions
             IValidateX509Chains? chainValidation = null,
             IGenerateCertificateId? certificateIdGenerator = null)
         {
-            return services.AddSingleton(configuration)
-                .AddSingleton(configuration.Profiles)
-                .RegisterCaDependencies()
-                .AddSingleton<ICertificateAuthority>(sp => new CertificateAuthority(
-                    configuration,
-                    sp.GetRequiredService<IStoreCertificates>(),
-                    chainValidation ?? new ValidateAll(),
-                    certificateIdGenerator ?? new RandomNumberCertificateIdGenerator(),
-                    sp.GetRequiredService<ILogger<CertificateAuthority>>(),
-                    sp.GetRequiredService<IValidatorPipeline>()));
+            return services.AddCertificateAuthority(
+                _ => configuration,
+                chainValidation,
+                certificateIdGenerator);
         }
 
         /// <summary>
@@ -134,7 +128,7 @@ public static class Extensions
             return services.AddSingleton(configurationFactory)
                 .AddTransient(sp => sp.GetRequiredService<CaConfiguration>().Profiles)
                 .RegisterCaDependencies()
-                .AddSingleton<ICertificateAuthority>(sp => new CertificateAuthority(
+                .AddScoped<ICertificateAuthority>(sp => new CertificateAuthority(
                     sp.GetRequiredService<CaConfiguration>(),
                     sp.GetRequiredService<IStoreCertificates>(),
                     chainValidation ?? new ValidateAll(),
@@ -179,15 +173,15 @@ public static class Extensions
             var rsaProfile = CertificateAuthority.CreateSelfSignedRsa(
                     "default", distinguishedName, validity, BigInteger.Zero, freshness)
                 with
-            {
-                AllowPublicEnrollment = allowPublicEnrollment
-            };
+                {
+                    AllowPublicEnrollment = allowPublicEnrollment
+                };
             var ecdsaProfile = CertificateAuthority.CreateSelfSignedEcdsa(
                     "ecdsa", distinguishedName, validity, BigInteger.Zero, freshness)
                 with
-            {
-                AllowPublicEnrollment = allowPublicEnrollment
-            };
+                {
+                    AllowPublicEnrollment = allowPublicEnrollment
+                };
             var config = new CaConfiguration(
                 new CaProfileSet(
                     "default",
@@ -201,7 +195,7 @@ public static class Extensions
             return services.AddSingleton(config)
                 .AddSingleton(config.Profiles)
                 .RegisterCaDependencies()
-                .AddSingleton<ICertificateAuthority>(sp =>
+                .AddScoped<ICertificateAuthority>(sp =>
                 {
                     var logger = sp.GetRequiredService<ILogger<CertificateAuthority>>();
                     var certificateAuthority = new CertificateAuthority(

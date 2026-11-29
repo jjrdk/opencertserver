@@ -39,14 +39,7 @@ public static class ContribIntuneExtensions
             services.AddSingleton<IScepChallengeValidator>(provider =>
                 provider.GetRequiredService<IntuneChallengeValidator>());
             services.TryAddSingleton(_ => new IntuneRevocationSync.ConcurrencyGate());
-            services.AddTransient(provider =>
-                new IntuneRevocationSync(provider.GetRequiredService<IIntuneClient>(),
-                    provider.GetRequiredService<IStoreCertificates>(),
-                    provider.GetRequiredService<ICertificateAuthority>(),
-                    provider.GetRequiredService<IntuneOptions>(),
-                    provider.GetRequiredService<ILogger<IntuneRevocationSync>>(),
-                    provider.GetRequiredService<TimeProvider>(),
-                    provider.GetRequiredService<IntuneRevocationSync.ConcurrencyGate>()));
+            services.AddTransient<IntuneRevocationSync>();
             return services;
         }
 

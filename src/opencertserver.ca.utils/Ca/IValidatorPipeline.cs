@@ -17,6 +17,9 @@ namespace OpenCertServer.Ca.Utils.Ca;
 /// </summary>
 public interface IValidatorPipeline
 {
+    /// <summary>Transform the request before validation. Called before the pre-sign phases.</summary>
+    Task<TransformResult> TransformRequest(TransformContext context, CancellationToken cancellationToken = default);
+
     /// <summary>Run the pre-sign phases (Approval, Data, Issuance, PreSign) — the <c>BeforeIssue</c> / <c>PreSign</c> gate.</summary>
     Task<ValidatorPipelineResult> RunPre(PreIssuingContext context, CancellationToken cancellationToken = default);
 

@@ -111,7 +111,7 @@ public static class ValidatorPipelineExtensions
         ITransformCertificateRequests? transformer = null,
         ValidatorOptions? options = null)
     {
-        services.AddSingleton<IValidatorPipeline>(sp =>
+        services.AddScoped<IValidatorPipeline>(sp =>
         {
             // The default pipeline is built from the registered request validators (the five historical validators,
             // in registration order) plus any operator-added validators (via AddValidator<T>).

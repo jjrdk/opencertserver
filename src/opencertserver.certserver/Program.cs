@@ -286,7 +286,7 @@ internal static class Program
         }
         else
         {
-            services.AddSingleton<IIssueCertificates, DefaultIssuer>();
+            services.AddScoped<IIssueCertificates, DefaultIssuer>();
         }
 
         if (hasEnrollment)

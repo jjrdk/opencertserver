@@ -38,7 +38,7 @@ public static class ServiceCollectionExtensions
             acmeServerConfig.Bind(acmeServerOptions);
             var publicRaEnabled = bool.TryParse(publicRaConfig["Enabled"], out var enabled) && enabled;
             var requirePublicEab = publicRaEnabled &&
-                                   bool.TryParse(publicRaConfig["RequireEab"], out var requireEab) && requireEab;
+                bool.TryParse(publicRaConfig["RequireEab"], out var requireEab) && requireEab;
             if (requirePublicEab)
             {
                 acmeServerOptions.ExternalAccountRequired = true;
@@ -119,7 +119,7 @@ public static class ServiceCollectionExtensions
                 target.DisableCaaChecks = source.DisableCaaChecks;
             }
 
-            services.AddSingleton<IDnsResolver>(sp =>
+            services.AddScoped<IDnsResolver>(sp =>
             {
                 var opts = sp.GetRequiredService<IOptions<AcmeServerOptions>>().Value;
                 var timeoutMilliseconds = (int)Math.Clamp(
@@ -133,8 +133,7 @@ public static class ServiceCollectionExtensions
             });
             services.AddScoped<ICaaValidator, CaaValidator>();
             services.AddScoped<IValidateChallenges, ValidateDns01Challenges>();
-            services.AddSingleton<IAttestationTrustProvider>(
-                new StaticAttestationTrustProvider([]));
+            services.AddScoped<IAttestationTrustProvider>(_ => new StaticAttestationTrustProvider([]));
             services.AddScoped<IValidateChallenges, DeviceAttestChallengeValidator>();
             services.AddScoped<IChallengeValidatorFactory, DefaultChallengeValidatorFactory>();
 
