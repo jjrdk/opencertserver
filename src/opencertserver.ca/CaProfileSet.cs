@@ -39,6 +39,8 @@ public class CaProfileSet : IStoreCaProfiles
         return _profiles.Values.ToAsyncEnumerable();
     }
 
+    public IReadOnlyCollection<CaProfile> Profiles => _profiles.Values.ToArray();
+
     /// <inheritdoc />
     public void Dispose()
     {

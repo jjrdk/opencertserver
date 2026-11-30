@@ -16,6 +16,7 @@ public record CaProfile : IDisposable
     private X509Certificate2Collection _publishedCertificateChain = [];
     private X509Certificate2Collection _trustAnchors = [];
     private X509Certificate2Collection _additionalChainCertificates = [];
+    private readonly List<IValidateCaProfileRollover> _rolloverValidators = [];
 
     /// <summary>
     /// Gets or sets the name of the CA profile.
@@ -121,6 +122,20 @@ public record CaProfile : IDisposable
     }
 
     /// <summary>
+    /// Registers a validator that must accept proposed material before a rollover is committed.
+    /// Registered validators remain in force for the lifetime of this profile.
+    /// </summary>
+    /// <param name="validator">The validator to register.</param>
+    public void AddRolloverValidator(IValidateCaProfileRollover validator)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        if (!_rolloverValidators.Contains(validator))
+        {
+            _rolloverValidators.Add(validator);
+        }
+    }
+
+    /// <summary>
     /// Rolls the profile over to a new active CA certificate and private key.
     /// The current certificate becomes the rollover origin and the EST-published bundle is updated to include
     /// the new active certificate together with the OldWithOld, OldWithNew, and NewWithOld rollover certificates.
@@ -147,13 +162,35 @@ public record CaProfile : IDisposable
         var oldCertificates = CertificateChain;
         var oldPublishedCertificates = PublishedCertificateChain;
         var newActiveCertificate = ClonePublicCertificate(certificate);
-        var rolloverCertificates = new X509Certificate2Collection
+        X509Certificate2Collection rolloverCertificates = [newActiveCertificate];
+        try
         {
-            newActiveCertificate,
-            ClonePublicCertificate(currentCertificate),
-            CreateCrossSignedCaCertificate(currentCertificate, currentPrivateKey, certificate, privateKey),
-            CreateCrossSignedCaCertificate(certificate, privateKey, currentCertificate, currentPrivateKey)
-        };
+            rolloverCertificates.Add(ClonePublicCertificate(currentCertificate));
+            rolloverCertificates.Add(
+                CreateCrossSignedCaCertificate(currentCertificate, currentPrivateKey, certificate, privateKey));
+            rolloverCertificates.Add(
+                CreateCrossSignedCaCertificate(certificate, privateKey, currentCertificate, currentPrivateKey));
+
+            var proposedProfile = this with
+            {
+                PrivateKey = privateKey,
+                CertificateChain = [newActiveCertificate],
+                PublishedCertificateChain = rolloverCertificates
+            };
+            foreach (var validator in _rolloverValidators)
+            {
+                validator.Validate(proposedProfile);
+            }
+        }
+        catch
+        {
+            foreach (var rolloverCertificate in rolloverCertificates)
+            {
+                rolloverCertificate.Dispose();
+            }
+
+            throw;
+        }
 
         _privateKey = privateKey;
         _certificateChain = [newActiveCertificate];

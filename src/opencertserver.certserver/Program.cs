@@ -172,6 +172,22 @@ internal static class Program
         }
 
         var dn = builder.Configuration.GetSection("dn");
+        var fipsSection = builder.Configuration.GetSection("Fips");
+        var fipsEnabled = fipsSection.GetValue<bool>(nameof(FipsConfig.Enabled));
+        var profile = FipsProfile.FipsOriented;
+        var fipsProfile = fipsSection[nameof(FipsConfig.Profile)];
+        if (fipsProfile is not null)
+        {
+            if (!Enum.TryParse<FipsProfile>(fipsProfile, ignoreCase: true, out var parsedProfile)
+                || !Enum.IsDefined(parsedProfile))
+            {
+                throw new InvalidOperationException($"Unsupported FIPS profile '{fipsProfile}'.");
+            }
+
+            profile = parsedProfile;
+        }
+        var fips = new FipsConfig { Enabled = fipsEnabled, Profile = profile };
+
         if (dn.Value is not null)
         {
             services = services.AddSelfSignedCertificateAuthority(
@@ -180,7 +196,8 @@ internal static class Program
                     ocspUrls.ToArray(),
                     crlUrls.ToArray(),
                     caIssuerUrls.ToArray(),
-                    TimeSpan.FromDays(90))
+                    TimeSpan.FromDays(90),
+                    fips: fips)
                 .AddEstServer<ConfiguredCsrTemplateLoader>();
         }
         else
@@ -208,7 +225,8 @@ internal static class Program
                         ocspUrls.ToArray(),
                         crlUrls.ToArray(),
                         caIssuerUrls.ToArray(),
-                        strictOcspHttpBinding: appliance.Hardened))
+                        strictOcspHttpBinding: appliance.Hardened,
+                        fips: fips))
                 .AddEstServer<ConfiguredCsrTemplateLoader>();
         }
 

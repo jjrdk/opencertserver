@@ -347,8 +347,10 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
                 p.HostConfig ??= new HostConfig();
                 p.HostConfig.DNS = [DnsIp];
             })
-            .WithResourceMapping(Encoding.ASCII.GetBytes(Tls.LeafPem), FilePath.Of("/certs/tls.crt"), fileMode: Unix.FileMode644)
-            .WithResourceMapping(Encoding.ASCII.GetBytes(Tls.LeafKeyPem), FilePath.Of("/certs/tls.key"), fileMode: Unix.FileMode644)
+            .WithResourceMapping(Encoding.ASCII.GetBytes(Tls.LeafPem), FilePath.Of("/certs/tls.crt"),
+                fileMode: Unix.FileMode644)
+            .WithResourceMapping(Encoding.ASCII.GetBytes(Tls.LeafKeyPem), FilePath.Of("/certs/tls.key"),
+                fileMode: Unix.FileMode644)
             .WithEnvironment("Kestrel__Certificates__Default__Path", "/certs/tls.crt")
             .WithEnvironment("Kestrel__Certificates__Default__KeyPath", "/certs/tls.key")
             .WithEnvironment("AllowedHosts", $"localhost;127.0.0.1;[::1];{ServerAlias};{TosServerAlias}")
@@ -412,7 +414,7 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
 
     private async Task CreateNetwork(CancellationToken cancellationToken)
     {
-        for (var attempt = 0; ; attempt++)
+        for (var attempt = 0;; attempt++)
         {
             _prefix = $"198.{18 + Random.Shared.Next(2)}.{Random.Shared.Next(256)}";
             var network = new NetworkBuilder()
@@ -439,7 +441,6 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
     private void StaticIp(CreateContainerParameters parameters, string ip)
     {
         parameters.NetworkingConfig ??= new NetworkingConfig();
-        parameters.NetworkingConfig.EndpointsConfig ??= new Dictionary<string, EndpointSettings>();
         if (!parameters.NetworkingConfig.EndpointsConfig.TryGetValue(_network.Name, out var endpoint))
         {
             endpoint = new EndpointSettings();

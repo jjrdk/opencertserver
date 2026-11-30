@@ -150,6 +150,7 @@ public static class Extensions
         /// <param name="certificateIdGenerator">The certificate ID generator.</param>
         /// <param name="strictOcspHttpBinding">Whether to enforce strict OCSP HTTP binding, including content-type validation for POST requests.</param>
         /// <param name="ocspFreshnessWindow">The OCSP freshness window for responses.</param>
+        /// <param name="fips">Optional FIPS-oriented profile enforcement configuration.</param>
         /// <param name="allowPublicEnrollment">Whether to allow public enrollment.</param>
         /// <returns>A configured <see cref="IServiceCollection"/>.</returns>
         public IServiceCollection AddSelfSignedCertificateAuthority(
@@ -162,7 +163,8 @@ public static class Extensions
             IGenerateCertificateId? certificateIdGenerator = null,
             bool strictOcspHttpBinding = false,
             TimeSpan ocspFreshnessWindow = default,
-            bool allowPublicEnrollment = false)
+            bool allowPublicEnrollment = false,
+            FipsConfig? fips = null)
         {
             var validity = certificateValidity == TimeSpan.Zero
                 ? TimeSpan.FromDays(90)
@@ -191,7 +193,8 @@ public static class Extensions
                 ocspUrls ?? [],
                 crlUrls ?? [],
                 caIssuersUrls ?? [],
-                strictOcspHttpBinding);
+                strictOcspHttpBinding,
+                fips);
             return services.AddSingleton(config)
                 .AddSingleton(config.Profiles)
                 .RegisterCaDependencies()

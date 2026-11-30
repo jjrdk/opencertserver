@@ -20,16 +20,20 @@ public record CaConfiguration : IDisposable
         string[] ocspUrls,
         string[] crlUrls,
         string[] caIssuersUrls,
-        bool strictOcspHttpBinding = false)
+        bool strictOcspHttpBinding = false,
+        FipsConfig? fips = null)
     {
         Profiles = profiles;
         OcspUrls = ocspUrls;
         CrlUrls = crlUrls;
         CaIssuersUrls = caIssuersUrls;
         StrictOcspHttpBinding = strictOcspHttpBinding;
+        Fips = fips ?? new FipsConfig();
+        Fips.Validate(Profiles);
     }
 
     public IStoreCaProfiles Profiles { get; }
+    public FipsConfig Fips { get; }
 
     public string[] OcspUrls { get; }
     /// <summary>

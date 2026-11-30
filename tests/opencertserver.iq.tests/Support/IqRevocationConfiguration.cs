@@ -71,7 +71,8 @@ internal sealed class IqRevocationConfiguration
     public ContainerBuilder Configure(ContainerBuilder builder, TestTlsPki tls) => builder
         .WithEnvironment("SSL_CERT_FILE", "/certs/iq-tls-root.crt")
         .WithResourceMapping(Encoding.ASCII.GetBytes(tls.RootPem),
-            FilePath.Of("/certs/iq-tls-root.crt"), fileMode: Unix.FileMode644)
+            FilePath.Of("/certs/iq-tls-root.crt"),
+            fileMode: Unix.FileMode644)
         .WithEnvironment("CaServer__CrlDistributionPoints__0", CrlUrlTemplate);
 
     public IContainer BuildIssuer(INetwork network, TestTlsPki tls) =>
@@ -85,11 +86,11 @@ internal sealed class IqRevocationConfiguration
             .WithResourceMapping(Encoding.ASCII.GetBytes(tls.RootPem),
                 FilePath.Of("/oidc/root.crt"), fileMode: Unix.FileMode644)
             .WithResourceMapping(JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                issuer = IssuerUrl,
-                jwks_uri = $"{IssuerUrl}/jwks.json",
-                id_token_signing_alg_values_supported = new[] { "RS256" }
-            }),
+                {
+                    issuer = IssuerUrl,
+                    jwks_uri = $"{IssuerUrl}/jwks.json",
+                    id_token_signing_alg_values_supported = new[] { "RS256" }
+                }),
                 FilePath.Of("/oidc/.well-known/openid-configuration"), fileMode: Unix.FileMode644)
             .WithResourceMapping(_jwks, FilePath.Of("/oidc/jwks.json"), fileMode: Unix.FileMode644)
             .WithCommand("python", "-u", "-c", """
