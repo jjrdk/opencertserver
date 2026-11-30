@@ -43,6 +43,20 @@ public sealed class FipsComplianceSteps
         _profileSet = new CaProfileSet("rsa", [.. _profiles]);
     }
 
+    [Given("a CA profile set with RSA-PSS cryptographic material using a weak MGF hash")]
+    public void GivenRsaPssProfileWithWeakMaskHash()
+    {
+        _profiles.Add(CreateRsaPssProfile("rsa-pss-weak-mgf", includeHash: true, includeMaskHash: true));
+        _profileSet = new CaProfileSet("rsa-pss-weak-mgf", [.. _profiles]);
+    }
+
+    [Given("a CA profile set with RSA-PSS cryptographic material using default parameters")]
+    public void GivenRsaPssProfileWithDefaultParameters()
+    {
+        _profiles.Add(CreateRsaPssProfile("rsa-pss-defaults", includeHash: false, includeMaskHash: false));
+        _profileSet = new CaProfileSet("rsa-pss-defaults", [.. _profiles]);
+    }
+
     [When("the CA configuration is loaded")]
     public void WhenTheCaConfigurationIsLoaded()
     {
@@ -75,6 +89,20 @@ public sealed class FipsComplianceSteps
         _profiles.Add(CreateRsaProfile("new-profile", 2048, HashAlgorithmName.SHA256));
         _profileSet = new CaProfileSet("rsa", [.. _profiles]);
         WhenTheCaConfigurationIsLoaded();
+    }
+
+    [When("the active CA profile is rolled over to a non-FIPS certificate")]
+    public void WhenTheActiveProfileIsRolledOverToANonFipsCertificate()
+    {
+        Assert.NotNull(_configuration);
+        var activeProfile = Assert.Single(_profiles, profile => profile.Name == "rsa");
+        var originalThumbprint = activeProfile.CertificateChain[0].Thumbprint;
+        using var replacement = CreateRsaProfile("replacement", 2048, HashAlgorithmName.SHA256);
+
+        _error = Record.Exception(() =>
+            activeProfile.RollOver(replacement.CertificateChain[0], replacement.PrivateKey));
+
+        Assert.Equal(originalThumbprint, activeProfile.CertificateChain[0].Thumbprint);
     }
 
     [Then("FIPS enforcement accepts the profiles")]
@@ -114,6 +142,7 @@ public sealed class FipsComplianceSteps
             request.CertificateExtensions.Add(new X509KeyUsageExtension(
                 X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign,
                 true));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
             var notBefore = DateTimeOffset.UtcNow.AddMinutes(-1);
             var notAfter = DateTimeOffset.UtcNow.AddYears(1);
             var certificate = hashAlgorithm == HashAlgorithmName.SHA1
@@ -124,6 +153,44 @@ public sealed class FipsComplianceSteps
                     notAfter,
                     [1])
                 : request.CreateSelfSigned(notBefore, notAfter);
+            return new CaProfile
+            {
+                Name = name,
+                PrivateKey = key,
+                CertificateChain = [certificate],
+                CertificateValidity = TimeSpan.FromDays(90)
+            };
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
+        }
+    }
+
+    private static CaProfile CreateRsaPssProfile(string name, bool includeHash, bool includeMaskHash)
+    {
+        var key = RSA.Create(3072);
+        try
+        {
+            var request = new CertificateRequest(
+                $"CN={name}",
+                key,
+                HashAlgorithmName.SHA256,
+                RSASignaturePadding.Pss);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(
+                X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign,
+                true));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+            var notBefore = DateTimeOffset.UtcNow.AddMinutes(-1);
+            var notAfter = DateTimeOffset.UtcNow.AddYears(1);
+            var certificate = request.Create(
+                new X500DistinguishedName($"CN={name}"),
+                new RsaPssSignatureGenerator(key, request.PublicKey, includeHash, includeMaskHash),
+                notBefore,
+                notAfter,
+                [1]);
             return new CaProfile
             {
                 Name = name,
@@ -183,5 +250,56 @@ public sealed class FipsComplianceSteps
 
         public override byte[] SignData(byte[] data, HashAlgorithmName hashAlgorithm) =>
             key.SignData(data, HashAlgorithmName.SHA1, RSASignaturePadding.Pkcs1);
+    }
+
+    private sealed class RsaPssSignatureGenerator(
+        RSA key,
+        PublicKey publicKey,
+        bool includeHash,
+        bool includeMaskHash) : X509SignatureGenerator
+    {
+        protected override PublicKey BuildPublicKey() => publicKey;
+
+        public override byte[] GetSignatureAlgorithmIdentifier(HashAlgorithmName hashAlgorithm)
+        {
+            const string sha256Oid = "2.16.840.1.101.3.4.2.1";
+            const string md5Oid = "1.2.840.113549.2.5";
+            const string mgf1Oid = "1.2.840.113549.1.1.8";
+            var writer = new AsnWriter(AsnEncodingRules.DER);
+            writer.PushSequence();
+            writer.WriteObjectIdentifier("1.2.840.113549.1.1.10");
+            writer.PushSequence();
+            if (includeHash)
+            {
+                writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true));
+                WriteHashAlgorithm(writer, sha256Oid);
+                writer.PopSequence(new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true));
+            }
+
+            if (includeMaskHash)
+            {
+                writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 1, isConstructed: true));
+                writer.PushSequence();
+                writer.WriteObjectIdentifier(mgf1Oid);
+                WriteHashAlgorithm(writer, md5Oid);
+                writer.PopSequence();
+                writer.PopSequence(new Asn1Tag(TagClass.ContextSpecific, 1, isConstructed: true));
+            }
+
+            writer.PopSequence();
+            writer.PopSequence();
+            return writer.Encode();
+        }
+
+        public override byte[] SignData(byte[] data, HashAlgorithmName hashAlgorithm) =>
+            key.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+
+        private static void WriteHashAlgorithm(AsnWriter writer, string oid)
+        {
+            writer.PushSequence();
+            writer.WriteObjectIdentifier(oid);
+            writer.WriteNull();
+            writer.PopSequence();
+        }
     }
 }
