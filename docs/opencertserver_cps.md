@@ -35,6 +35,12 @@ CA private keys are generated and stored securely, with access limited to truste
 private keys are generated and protected by the subscriber. The CA does not retain or manage subscriber private keys.
 Key lifetimes and cryptographic parameters follow current best practices.
 
+Operators may enable the FIPS-oriented CA profile checks with `Fips__Enabled=true`. Whenever a
+CA configuration is loaded, it validates all configured profiles and rejects non-compliant key
+sizes, elliptic curves, or certificate signature hashes. New profiles can only enter the current
+profile set through a configuration reload, which applies the same checks. The check is not a
+FIPS validation or certification of the cryptographic module, operating system, or deployment.
+
 ## 6. Certificate Revocation
 
 Certificates may be revoked if the private key is compromised, the certificate is no longer needed, or at the request of

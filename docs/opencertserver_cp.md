@@ -77,6 +77,15 @@ of a request.
 
 ## 3. Certificate Life-Cycle Operational Requirements
 
+### 3.0 Optional FIPS-Oriented Hardening
+
+Operators may enable the standalone host's FIPS-oriented profile checks with
+`Fips__Enabled=true`. Configuration loading then rejects configured CA profiles that do not use RSA keys of at
+least 3072 bits or NIST P-256/P-384/P-521 ECDSA keys, or certificates signed with SHA-1 or
+weaker/unsupported signature algorithms. The host's existing TLS policy requires TLS 1.2 or
+newer. This configuration is a cryptographic hardening measure only; it does not establish
+FIPS validation or certification of OpenCertServer, its runtime, or its cryptographic modules.
+
 ### 3.1 Certificate Application
 
 Certificate applications are submitted via the EST protocol, the ACME protocol, or through a web interface provided by

@@ -5,7 +5,7 @@ using OpenCertServer.Ca.Utils.Ca;
 /// <summary>
 /// Defines the set of CA profiles available for use.
 /// </summary>
-public class CaProfileSet : IStoreCaProfiles
+public class CaProfileSet : IStoreCaProfiles, IStoreCaProfilesSnapshot
 {
     private readonly string _defaultProfile;
     private readonly IDictionary<string, CaProfile> _profiles;
@@ -38,6 +38,8 @@ public class CaProfileSet : IStoreCaProfiles
     {
         return _profiles.Values.ToAsyncEnumerable();
     }
+
+    public IReadOnlyCollection<CaProfile> Profiles => _profiles.Values.ToArray();
 
     /// <inheritdoc />
     public void Dispose()
