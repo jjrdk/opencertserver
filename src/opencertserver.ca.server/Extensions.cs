@@ -89,6 +89,7 @@ public static class Extensions
         /// <param name="certificateIdGenerator">The certificate ID generator.</param>
         /// <param name="strictOcspHttpBinding">Whether to enforce strict OCSP HTTP binding, including content-type validation for POST requests.</param>
         /// <param name="ocspFreshnessWindow">The OCSP freshness window for responses.</param>
+        /// <param name="fips">Optional FIPS-oriented profile enforcement configuration.</param>
         /// <returns>A configured <see cref="IServiceCollection"/>.</returns>
         public IServiceCollection AddSelfSignedCertificateAuthority(
             X500DistinguishedName distinguishedName,
@@ -99,7 +100,8 @@ public static class Extensions
             IValidateX509Chains? chainValidation = null,
             IGenerateCertificateId? certificateIdGenerator = null,
             bool strictOcspHttpBinding = false,
-            TimeSpan ocspFreshnessWindow = default)
+            TimeSpan ocspFreshnessWindow = default,
+            FipsConfig? fips = null)
         {
             var config = new CaConfiguration(
                 new CaProfileSet(
@@ -120,7 +122,8 @@ public static class Extensions
                 ocspUrls ?? [],
                 crlUrls ?? [],
                 caIssuersUrls ?? [],
-                strictOcspHttpBinding);
+                strictOcspHttpBinding,
+                fips);
             return services.AddSingleton(config)
                 .AddSingleton(config.Profiles)
                 .RegisterCaDependencies()
