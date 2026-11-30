@@ -20,15 +20,3 @@ public interface IStoreCaProfiles : IDisposable
     /// <returns>An collection of all CA profiles.</returns>
     IAsyncEnumerable<CaProfile> GetProfiles(CancellationToken cancellationToken = default);
 }
-
-/// <summary>
-/// Provides a synchronous snapshot of configured CA profiles for policies that must validate
-/// the complete profile set while configuration is constructed.
-/// </summary>
-public interface IStoreCaProfilesSnapshot
-{
-    /// <summary>
-    /// Gets the configured CA profiles.
-    /// </summary>
-    IReadOnlyCollection<CaProfile> Profiles { get; }
-}

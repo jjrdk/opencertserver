@@ -66,13 +66,7 @@ public sealed class FipsConfig
             throw new InvalidOperationException($"Unsupported FIPS profile '{Profile}'.");
         }
 
-        if (profiles is not IStoreCaProfilesSnapshot snapshot)
-        {
-            throw new InvalidOperationException(
-                "FIPS enforcement requires a profile store that provides a synchronous snapshot.");
-        }
-
-        var configuredProfiles = snapshot.Profiles;
+        var configuredProfiles = profiles.GetProfiles().ToListAsync().GetAwaiter().GetResult();
         if (configuredProfiles.Count == 0)
         {
             throw new InvalidOperationException("FIPS enforcement is enabled, but no CA profiles are configured.");
