@@ -129,7 +129,10 @@ The setting is available to embedded hosts through the optional `FipsConfig` arg
 initial load or configuration reload fails before the CA can use a non-compliant profile. FIPS
 enforcement fails closed for profile stores that cannot provide that snapshot. The in-repository
 `CaProfileSet` has a fixed profile set; adding profiles requires loading a new configuration and
-therefore repeats validation. The standalone host already requires TLS 1.2 or newer. This is an
+therefore repeats validation. RSA-PSS signatures are checked for both the message digest and the
+MGF1 digest, including SHA-1 defaults when parameters are omitted. Live profile rollovers are
+validated before the new key and certificates are committed, so a failed rollover leaves the
+active profile unchanged. The standalone host already requires TLS 1.2 or newer. This is an
 application-level FIPS-oriented hardening policy, not a claim that OpenCertServer or its
 cryptographic module is FIPS validated/certified.
 It checks the configured CA and OCSP key/certificate algorithms, but does not impose key-storage
