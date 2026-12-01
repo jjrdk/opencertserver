@@ -6,10 +6,10 @@ namespace OpenCertServer.Ca.Utils.Ca;
 /// <summary>
 /// Represents the context for a certificate request transformation, including the request, profile, and requestor information.
 /// </summary>
-public class TransformContext : IssuingContext
+public class TransformContext : RequestContext
 {
     public TransformContext(
-        byte[] requestId,
+        ReadOnlyMemory<byte> requestId,
         CertificateRequest request,
         string? profile,
         ClaimsIdentity? requestor) : base(requestId, profile, requestor)

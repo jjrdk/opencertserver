@@ -8,7 +8,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using OpenCertServer.Ca.Utils.Ca;
 using OpenCertServer.Scep.Server;
 
 public static class ContribIntuneExtensions

@@ -2,7 +2,6 @@ namespace OpenCertServer.Est.Tests.Steps;
 
 using System.Net;
 using System.Collections.Concurrent;
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;

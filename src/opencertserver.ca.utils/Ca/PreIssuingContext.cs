@@ -16,15 +16,17 @@ public class PreIssuingContext : IssuingContext
     /// </summary>
     /// <param name="requestId">The unique identifier for the request.</param>
     /// <param name="request">The certificate request being validated.</param>
+    /// <param name="originalRequest">The original certificate request.</param>
     /// <param name="profile">The profile associated with the request.</param>
     /// <param name="requestor">The identity of the requestor.</param>
     /// <param name="reenrollingFrom">The certificate being reenrolled from, if applicable.</param>
     public PreIssuingContext(
         ReadOnlyMemory<byte> requestId,
         CertificateRequest request,
+        CertificateRequestSnapshot originalRequest,
         string? profile,
         ClaimsIdentity? requestor,
-        X509Certificate2? reenrollingFrom = null) : base(requestId, profile, requestor)
+        X509Certificate2? reenrollingFrom = null) : base(requestId, originalRequest, profile, requestor)
     {
         Request = request;
         ReenrollingFrom = reenrollingFrom;

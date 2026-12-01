@@ -27,7 +27,7 @@ public sealed partial class ValidatorPipelineSteps
         _validators = new List<RecordingValidator>();
         _preContext = null!;
         _postContext = null!;
-        _result = ValidatorPipelineResult.Passed(IdGenerator.GenerateId());
+        _result = ValidatorPipelineResult.Passed(IdGenerator.GenerateId(), null);
     }
 
     [Given(@"a certificate request that is otherwise valid")]
@@ -35,7 +35,7 @@ public sealed partial class ValidatorPipelineSteps
     {
         _validators.Clear();
         _executedPhases.Clear();
-        _result = ValidatorPipelineResult.Passed(IdGenerator.GenerateId());
+        _result = ValidatorPipelineResult.Passed(IdGenerator.GenerateId(), null);
         _preContext = null!;
     }
 
@@ -73,7 +73,9 @@ public sealed partial class ValidatorPipelineSteps
     [When(@"the pipeline runs the request")]
     public Task When_The_Pipeline_Runs_The_Request()
     {
-        _preContext = new PreIssuingContext(IdGenerator.GenerateId(), SampleRequest, null, null);
+        _preContext = new PreIssuingContext(
+            IdGenerator.GenerateId(), SampleRequest,
+            new CertificateRequestSnapshot(SampleRequest), null, null);
         _result = BuildPipeline().RunPre(_preContext).GetAwaiter().GetResult();
         return Task.CompletedTask;
     }
@@ -81,7 +83,9 @@ public sealed partial class ValidatorPipelineSteps
     [When(@"the pipeline runs the post-issue phase with the signed certificate")]
     public Task When_The_Pipeline_Runs_The_Post_Issue_Phase_With_The_Signed_Certificate()
     {
-        _postContext = new PostIssuingContext(IdGenerator.GenerateId(), SampleIssuedCertificate, null, null);
+        _postContext =
+            new PostIssuingContext(IdGenerator.GenerateId(), SampleIssuedCertificate,
+                new CertificateRequestSnapshot(SampleRequest), null, null);
         _result = BuildPipeline().RunPost(_postContext).GetAwaiter().GetResult();
         return Task.CompletedTask;
     }
@@ -99,19 +103,22 @@ public sealed partial class ValidatorPipelineSteps
     [Then(@"the pipeline rejected the request")]
     public void Then_The_Pipeline_Rejected_The_Request()
     {
-        Assert.True(_result.IsRejected, $"Expected the pipeline to reject the request, but the outcome was {_result.Status}.");
+        Assert.True(_result.IsRejected,
+            $"Expected the pipeline to reject the request, but the outcome was {_result.Status}.");
     }
 
     [Then(@"the pipeline approved the request")]
     public void Then_The_Pipeline_Approved_The_Request()
     {
-        Assert.True(_result.IsApproved, $"Expected the pipeline to approve the request, but the outcome was {_result.Status}.");
+        Assert.True(_result.IsApproved,
+            $"Expected the pipeline to approve the request, but the outcome was {_result.Status}.");
     }
 
     [Then(@"the pipeline requires approval")]
     public void Then_The_Pipeline_Requires_Approval()
     {
-        Assert.True(_result.RequiresApproval, $"Expected the pipeline to require approval, but the outcome was {_result.Status}.");
+        Assert.True(_result.RequiresApproval,
+            $"Expected the pipeline to require approval, but the outcome was {_result.Status}.");
     }
 
     [Then("""^the request is annotated with "([^"]+)"$""")]
@@ -163,7 +170,11 @@ public sealed partial class ValidatorPipelineSteps
         return ValidatorPipeline.Create(null, registrations.ToArray());
     }
 
-    private void AddValidator(ValidatorPhase phase, ValidatorBehaviour behaviour, bool shortCircuit = true, string? annotation = null)
+    private void AddValidator(
+        ValidatorPhase phase,
+        ValidatorBehaviour behaviour,
+        bool shortCircuit = true,
+        string? annotation = null)
     {
         _validators.Add(new RecordingValidator(phase, behaviour, shortCircuit, annotation, _executedPhases.Add));
     }
@@ -203,13 +214,15 @@ public sealed partial class ValidatorPipelineSteps
 
         public ValidatorPhase Phase => _phase;
 
-        public Task<ValidationResult> Validate(IssuingContext context, CancellationToken cancellationToken = default)
+        public Task<ValidationResult> Validate(RequestContext context, CancellationToken cancellationToken = default)
         {
             _onRun(_phase);
             return _behaviour switch
             {
-                ValidatorBehaviour.Reject => Task.FromResult(ValidationResult.Reject($"Rejected by the {_phase} phase.", _shortCircuit)),
-                ValidatorBehaviour.NeedsApproval => Task.FromResult(ValidationResult.NeedsApproval("Needs approval", _annotation)),
+                ValidatorBehaviour.Reject => Task.FromResult(ValidationResult.Reject($"Rejected by the {_phase} phase.",
+                    _shortCircuit)),
+                ValidatorBehaviour.NeedsApproval => Task.FromResult(
+                    ValidationResult.NeedsApproval("Needs approval", _annotation)),
                 _ => Task.FromResult(ValidationResult.Passed),
             };
         }

@@ -6,7 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 /// <summary>
 /// Context for a certificate revocation request. This is the context type passed to validators in the
 /// </summary>
-public sealed class RevokeContext : IssuingContext
+public sealed class RevokeContext : RequestContext
 {
     /// <summary>
     /// Initialize a new context for a certificate revocation request. This is the context type passed to validators in

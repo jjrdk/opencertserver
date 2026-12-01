@@ -197,21 +197,22 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
         ValidationResult result) : IValidateCertificateRequests
     {
         public async Task<ValidationResult> Validate(
-            IssuingContext context,
+            RequestContext context,
             CancellationToken cancellationToken = default)
         {
             switch (context)
             {
                 case PreIssuingContext pre:
-                    state.AssertContext(pre.Request, pre.Profile, pre.Requestor, pre.ReenrollingFrom, cancellationToken);
+                    state.AssertContext(pre.Request, pre.Profile, pre.Requestor, pre.ReenrollingFrom,
+                        cancellationToken);
                     break;
                 case PostIssuingContext post:
-                    {
-                        var certificate = Assert.IsType<X509Certificate2>(post.IssuedCertificate);
-                        state._postSubject = certificate.SubjectName.RawData;
-                        Assert.Null(await state._store.GetIssuingProfile(certificate.Thumbprint, cancellationToken));
-                        break;
-                    }
+                {
+                    var certificate = Assert.IsType<X509Certificate2>(post.IssuedCertificate);
+                    state._postSubject = certificate.SubjectName.RawData;
+                    Assert.Null(await state._store.GetIssuingProfile(certificate.Thumbprint, cancellationToken));
+                    break;
+                }
             }
 
             state._executed.Add(phase);

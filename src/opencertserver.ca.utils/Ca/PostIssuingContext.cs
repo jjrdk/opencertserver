@@ -9,11 +9,21 @@ namespace OpenCertServer.Ca.Utils.Ca;
 /// </summary>
 public class PostIssuingContext : IssuingContext
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PostIssuingContext"/> class with the specified
+    /// request ID, issued certificate, original request, profile, and requestor identity.
+    /// </summary>
+    /// <param name="requestId">The unique identifier for the certificate request.</param>
+    /// <param name="issuedCertificate">The certificate that was issued.</param>
+    /// <param name="originalRequest">The original certificate request that was signed.</param>
+    /// <param name="profile">The name of the profile used for issuance.</param>
+    /// <param name="requestor">The identity of the requestor.</param>
     public PostIssuingContext(
         ReadOnlyMemory<byte> requestId,
         X509Certificate2 issuedCertificate,
+        CertificateRequestSnapshot originalRequest,
         string? profile,
-        ClaimsIdentity? requestor) : base(requestId, profile, requestor)
+        ClaimsIdentity? requestor) : base(requestId, originalRequest, profile, requestor)
     {
         IssuedCertificate = issuedCertificate;
     }

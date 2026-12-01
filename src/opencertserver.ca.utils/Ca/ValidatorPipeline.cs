@@ -1,5 +1,3 @@
-using System.Security.Cryptography.X509Certificates;
-
 namespace OpenCertServer.Ca.Utils.Ca;
 
 /// <summary>
@@ -89,7 +87,7 @@ public sealed class ValidatorPipeline : IValidatorPipeline
 
     /// <summary>Run a single set of phases, recording rejections and annotations.</summary>
     private async Task<ValidatorPipelineResult> RunPhases(
-        IssuingContext context,
+        RequestContext context,
         IEnumerable<ValidatorPhase> phases,
         CancellationToken cancellationToken)
     {
@@ -112,7 +110,15 @@ public sealed class ValidatorPipeline : IValidatorPipeline
                     if (result.ShortCircuit)
                     {
                         // Short-circuit: stop the pipeline.
-                        return ValidatorPipelineResult.From(context.RequestId, reasons, context.Annotations);
+                        return ValidatorPipelineResult.From(
+                            context.RequestId,
+                            context switch
+                            {
+                                IssuingContext pre => pre.OriginalRequest,
+                                _ => null
+                            },
+                            reasons,
+                            context.Annotations);
                     }
 
                     continue; // aggregate mode: record and continue
@@ -133,18 +139,20 @@ public sealed class ValidatorPipeline : IValidatorPipeline
             }
         }
 
-        return ValidatorPipelineResult.From(context.RequestId, reasons, context.Annotations);
+        return ValidatorPipelineResult.From(context.RequestId, context switch
+            {
+                IssuingContext pre => pre.OriginalRequest,
+                _ => null
+            },
+            reasons,
+            context.Annotations);
     }
 
-    public async Task<TransformResult> TransformRequest(
+    public Task<TransformResult> TransformRequest(
         TransformContext context,
         CancellationToken cancellationToken = default)
     {
-        var (result, transformed) = await _transformer.Transform(context, cancellationToken);
-
-        return !result.IsPassed
-            ? TransformResult.Failed(context.RequestId, result.Reason ?? "Request transformation failed.")
-            : TransformResult.Passed(context.RequestId, transformed);
+        return _transformer.Transform(context, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -177,9 +185,12 @@ public sealed class ValidatorPipeline : IValidatorPipeline
 
         internal static readonly NullTransformer Instance = new();
 
-        public Task<(ValidationResult, CertificateRequest)> Transform(
+        public Task<TransformResult> Transform(
             TransformContext context,
             CancellationToken cancellationToken) =>
-            Task.FromResult((ValidationResult.Passed, context.Request));
+            Task.FromResult(
+                TransformResult.Passed(
+                    context.RequestId,
+                    context.Request));
     }
 }

@@ -13,12 +13,13 @@ namespace OpenCertServer.Ca.Utils.Ca;
 public sealed record ValidatorPipelineResult(
     ReadOnlyMemory<byte> RequestId,
     ValidationOutcome Status,
+    CertificateRequestSnapshot? OriginalRequest,
     IReadOnlyList<string> Reasons,
     IReadOnlyList<string> Annotations)
 {
     /// <summary>A passing pipeline result.</summary>
-    public static ValidatorPipelineResult Passed(ReadOnlyMemory<byte> requestId) =>
-        new(requestId, ValidationOutcome.Passed, [], []);
+    public static ValidatorPipelineResult Passed(ReadOnlyMemory<byte> requestId, CertificateRequestSnapshot? originalRequest) =>
+        new(requestId, ValidationOutcome.Passed, originalRequest, [], []);
 
     /// <summary>True when the pipeline rejected the request.</summary>
     public bool IsRejected => Status == ValidationOutcome.Rejected;
@@ -31,6 +32,7 @@ public sealed record ValidatorPipelineResult(
 
     internal static ValidatorPipelineResult From(
         ReadOnlyMemory<byte> requestId,
+        CertificateRequestSnapshot? originalRequest,
         IReadOnlyList<string> reasons,
         IReadOnlyList<string> annotations)
     {
@@ -39,6 +41,6 @@ public sealed record ValidatorPipelineResult(
             : annotations.Contains(ValidationResult.NeedsApprovalAnnotation)
                 ? ValidationOutcome.NeedsApproval
                 : ValidationOutcome.Passed;
-        return new(requestId, status, reasons, annotations);
+        return new(requestId, status, originalRequest, reasons, annotations);
     }
 }

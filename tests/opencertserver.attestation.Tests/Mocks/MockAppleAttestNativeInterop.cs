@@ -1,6 +1,3 @@
-using System;
-using System.Threading.Tasks;
-
 namespace OpenCertServer.Attestation.Tests.Mocks;
 
 using OpenCertServer.Attestation.Native;

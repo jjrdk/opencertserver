@@ -9,16 +9,16 @@ public interface IValidateCertificateRequests
     /// <param name="context">The complete validation context.</param>
     /// <param name="cancellationToken">The cancellation token for asynchronous operations.</param>
     /// <returns>The outcome for this validator.</returns>
-    Task<ValidationResult> Validate(IssuingContext context, CancellationToken cancellationToken = default);
+    Task<ValidationResult> Validate(RequestContext context, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
 /// Defines the interface for validating certificate requests.
 /// </summary>
 public interface IValidateCertificateRequests<TIssuingContext> : IValidateCertificateRequests
-    where TIssuingContext : IssuingContext
+    where TIssuingContext : RequestContext
 {
-    async Task<ValidationResult> IValidateCertificateRequests.Validate(IssuingContext context, CancellationToken cancellationToken)
+    async Task<ValidationResult> IValidateCertificateRequests.Validate(RequestContext context, CancellationToken cancellationToken)
     {
         if (context is not TIssuingContext typedContext)
         {

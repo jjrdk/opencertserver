@@ -1,5 +1,3 @@
-using System.Security.Cryptography.X509Certificates;
-
 namespace OpenCertServer.Ca.Utils.Ca;
 
 /// <summary>
@@ -8,7 +6,7 @@ namespace OpenCertServer.Ca.Utils.Ca;
 public interface ITransformCertificateRequests
 {
     /// <summary>Builds a request using trusted inventory mappings and checks whether preparation is possible.</summary>
-    Task<(ValidationResult, CertificateRequest)> Transform(
+    Task<TransformResult> Transform(
         TransformContext context,
         CancellationToken cancellationToken = default);
 }

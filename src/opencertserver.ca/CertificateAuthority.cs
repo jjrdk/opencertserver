@@ -197,23 +197,30 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         CancellationToken cancellationToken)
     {
         var serialNumber = _certificateIdGenerator.GenerateId();
+        var originalRequest = new CertificateRequestSnapshot(request);
         var transformContext = new TransformContext(serialNumber, request, profileName, requestor);
         var transformResult =
             await _pipeline.TransformRequest(transformContext, cancellationToken).ConfigureAwait(false);
-        if (!transformResult.IsPassed)
+        if (transformResult.Outcome.IsError)
         {
             LogCouldNotValidateRequest();
             return new SignCertificateResponse.Error(false,
-                transformResult.Error ?? "Certificate request transformation failed.");
+                transformResult.Outcome.Reason ?? "Certificate request transformation failed.");
         }
 
-        request = transformResult.Request!;
         var profile = await _config.Profiles.GetProfile(profileName, cancellationToken).ConfigureAwait(false);
         await _config.ValidateCrlUrlsAsync(cancellationToken).ConfigureAwait(false);
 
-        var context =
-            new PreIssuingContext(transformResult.RequestId, request, profileName, requestor, reenrollingFrom);
-        var validationResult = await _pipeline.RunPre(context, cancellationToken).ConfigureAwait(false);
+        var transformedRequest = transformResult.TransformedRequest!;
+        var preIssuingContext =
+            new PreIssuingContext(
+                serialNumber,
+                transformedRequest,
+                originalRequest,
+                profileName,
+                requestor,
+                reenrollingFrom);
+        var validationResult = await _pipeline.RunPre(preIssuingContext, cancellationToken).ConfigureAwait(false);
         if (!validationResult.IsApproved)
         {
             LogCouldNotValidateRequest();
@@ -222,9 +229,9 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
                 : string.Join("\n", validationResult.Reasons));
         }
 
-        LogCreatingCertificateForSubjectName(request.SubjectName.Name);
+        LogCreatingCertificateForSubjectName(transformedRequest.SubjectName.Name);
 
-        request = CleanCsrExtensions(request, profile);
+        transformedRequest = CleanCsrExtensions(transformedRequest, profile);
 
         var profilePrivateKey = profile.PrivateKey;
         var x509SignatureGenerator = profilePrivateKey switch
@@ -241,7 +248,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
             return new SignCertificateResponse.Error(false, "Requested certificate validity window is invalid.");
         }
 
-        var cert = request.Create(
+        var cert = transformedRequest.Create(
             profile.CertificateChain[0].SubjectName,
             x509SignatureGenerator,
             effectiveNotBefore,
@@ -251,10 +258,11 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         var postResult = await _pipeline
             .RunPost(
                 new PostIssuingContext(
-                    cert.SerialNumberBytes,
+                    serialNumber,
                     cert,
-                    context.Profile,
-                    context.Requestor),
+                    originalRequest,
+                    preIssuingContext.Profile,
+                    preIssuingContext.Requestor),
                 cancellationToken).ConfigureAwait(false);
         if (!postResult.IsApproved)
         {

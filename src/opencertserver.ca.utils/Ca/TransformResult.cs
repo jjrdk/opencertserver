@@ -13,13 +13,16 @@ public record struct TransformResult
     /// indicating whether the transformation passed or failed, along with the transformed request and any error message.
     /// </summary>
     /// <param name="requestId">The request ID.</param>
-    /// <param name="request">The transformed certificate request.</param>
-    /// <param name="error">The transformation error.</param>
-    public TransformResult(ReadOnlyMemory<byte> requestId, CertificateRequest? request, string? error)
+    /// <param name="outcome">The transformation outcome.</param>
+    /// <param name="transformedRequest">The transformed certificate request.</param>
+    private TransformResult(
+        ReadOnlyMemory<byte> requestId,
+        ValidationResult outcome,
+        CertificateRequest? transformedRequest)
     {
         RequestId = requestId;
-        Request = request;
-        Error = error;
+        Outcome = outcome;
+        TransformedRequest = transformedRequest;
     }
 
     /// <summary>
@@ -27,41 +30,38 @@ public record struct TransformResult
     /// returning a new <see cref="TransformResult"/> with the provided request and no error.
     /// </summary>
     /// <param name="requestId">The request ID.</param>
-    /// <param name="request">The transformed certificate request.</param>
+    /// <param name="transformed">The transformed certificate request.</param>
     /// <returns>A <see cref="TransformResult"/> representing a successful transformation.</returns>
-    public static TransformResult Passed(ReadOnlyMemory<byte> requestId, CertificateRequest request) =>
-        new(requestId, request, null);
+    public static TransformResult Passed(
+        ReadOnlyMemory<byte> requestId,
+        CertificateRequest transformed) =>
+        new(requestId, ValidationResult.Passed, transformed);
 
     /// <summary>
     /// Indicates that the transformation failed,
     /// returning a new <see cref="TransformResult"/> with the provided error and optional request.
     /// </summary>
     /// <param name="requestId">The request ID.</param>
-    /// <param name="error">The transformation error.</param>
+    /// <param name="outcome">The transformation outcome.</param>
     /// <returns>A <see cref="TransformResult"/> representing a failed transformation.</returns>
-    public static TransformResult Failed(ReadOnlyMemory<byte> requestId, string error) =>
-        new(requestId, null, error);
+    public static TransformResult Failed(
+        ReadOnlyMemory<byte> requestId,
+        ValidationResult outcome) =>
+        new(requestId, outcome, null);
 
-    /// <summary>
-    /// Indicates whether the transformation passed successfully.
-    /// </summary>
-    public bool IsPassed => Error is null;
-
-    public ReadOnlyMemory<byte> RequestId { get; set; }
+    public ReadOnlyMemory<byte> RequestId { get; }
+    public ValidationResult Outcome { get; }
 
     /// <summary>The transformed certificate request.</summary>
-    public CertificateRequest? Request { get; set; }
-
-    /// <summary>The transformation error.</summary>
-    public string? Error { get; set; }
+    public CertificateRequest? TransformedRequest { get; }
 
     public readonly void Deconstruct(
         out ReadOnlyMemory<byte> requestId,
-        out CertificateRequest? request,
-        out string? error)
+        out ValidationResult outcome,
+        out CertificateRequest? request)
     {
-        requestId = this.RequestId;
-        request = this.Request;
-        error = this.Error;
+        requestId = RequestId;
+        outcome = Outcome;
+        request = TransformedRequest;
     }
 }

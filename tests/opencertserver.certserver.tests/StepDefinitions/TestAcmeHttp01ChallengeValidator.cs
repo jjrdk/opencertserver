@@ -3,7 +3,6 @@ using CertesSlim.Acme;
 namespace OpenCertServer.CertServer.Tests.StepDefinitions;
 
 using Acme.Abstractions.Model;
-using Acme.Abstractions.Services;
 using Acme.Server.Services;
 using ChallengeTypes = CertesSlim.Acme.Resource.ChallengeTypes;
 

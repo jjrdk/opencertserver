@@ -316,6 +316,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new PreIssuingContext(
                 new ReadOnlyMemory<byte>([]),
                 req,
+                originalRequest: new CertificateRequestSnapshot(req),
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
@@ -348,6 +349,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new PreIssuingContext(
                 new ReadOnlyMemory<byte>([]),
                 req,
+                originalRequest: new CertificateRequestSnapshot(req),
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
@@ -374,6 +376,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new PreIssuingContext(
                 new ReadOnlyMemory<byte>([]),
                 req,
+                originalRequest: new CertificateRequestSnapshot(req),
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
@@ -407,6 +410,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new PreIssuingContext(
                 new ReadOnlyMemory<byte>([]),
                 req,
+                originalRequest: new CertificateRequestSnapshot(req),
                 profile: null,
                 requestor: new ClaimsIdentity([
                     new Claim(ClaimTypes.Name, "alice@example.com")
@@ -436,6 +440,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new PreIssuingContext(
                 new ReadOnlyMemory<byte>([]),
                 req,
+                originalRequest: new CertificateRequestSnapshot(req),
                 profile: null,
                 requestor: new ClaimsIdentity([], "test")),
             TestContext.Current.CancellationToken);
@@ -478,7 +483,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                         CertificateChain = [X509Certificate2.CreateFromPem(issuerCert.ExportCertificatePem())],
                         CertificateValidity = TimeSpan.FromDays(90),
                         // Allow basicConstraints and keyUsage to enable CA issuance
-                        AllowedCsrExtensions = ["2.5.29.17", "2.5.29.37", "2.5.29.19", "2.5.29.15"]
+                        AllowedCsrExtensions = [Oids.SubjectAltName, Oids.EnhancedKeyUsage, Oids.BasicConstraints2, Oids.KeyUsage]
                     }),
                 [],
                 [],
@@ -622,6 +627,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new PreIssuingContext(
                 new ReadOnlyMemory<byte>([]),
                 request: nextRequest,
+                originalRequest: new CertificateRequestSnapshot(nextRequest),
                 profile: "rsa",
                 reenrollingFrom: previous,
                 requestor: null),

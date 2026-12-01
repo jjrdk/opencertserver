@@ -1,5 +1,3 @@
-using System;
-
 namespace OpenCertServer.Attestation.Tests.StepDefinitions;
 
 using System.Runtime.InteropServices;
