@@ -5,10 +5,10 @@ using OpenCertServer.Ca.Utils.Ca;
 /// <summary>
 /// Defines the configuration for the Certificate Authority.
 /// </summary>
-public record CaConfiguration : IDisposable
+public record StaticCaConfiguration : IDisposable
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="CaConfiguration"/> class.
+    /// Initializes a new instance of the <see cref="StaticCaConfiguration"/> class.
     /// </summary>
     /// <param name="profiles">The profiles for the CA.</param>
     /// <param name="ocspUrls">The URLs for OCSP responders.</param>
@@ -16,7 +16,7 @@ public record CaConfiguration : IDisposable
     /// <param name="caIssuersUrls">The URLs for CA issuer information.</param>
     /// <param name="strictOcspHttpBinding">Whether to enforce strict OCSP HTTP binding, including content-type validation for POST requests.</param>
     /// <param name="fips">The FIPS configuration.</param>
-    public CaConfiguration(
+    public StaticCaConfiguration(
         IStoreCaProfiles profiles,
         string[] ocspUrls,
         string[] crlUrls,

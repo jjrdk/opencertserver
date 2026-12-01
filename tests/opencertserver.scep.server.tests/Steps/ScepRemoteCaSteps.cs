@@ -92,7 +92,7 @@ public sealed class ScepRemoteCaSteps : IDisposable
                 {
                     services
                         .AddInMemoryCertificateStore()
-                        .AddCertificateAuthority(new CaConfiguration(
+                        .AddCertificateAuthority(new StaticCaConfiguration(
                             new CaProfileSet("rsa", profile),
                             ["http://localhost/crl"], [], []))
                         .AddRouting()

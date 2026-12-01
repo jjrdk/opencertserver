@@ -52,7 +52,7 @@ public class McpServerFixture : IDisposable
         };
         _currentCaller = McpServerConfiguration.BuildAuthenticatedCaller(_mcpOptions);
 
-        var caConfig = new CaConfiguration(
+        var caConfig = new StaticCaConfiguration(
             new CaProfileSet("rsa",
                 CertificateAuthority.CreateSelfSignedRsa(
                      "rsa",
@@ -175,7 +175,7 @@ public class McpServerFixture : IDisposable
             object result = toolName switch
             {
                 "get_server_metadata" => await GetServerMetadataTool.GetServerMetadata(
-                    services.GetRequiredService<CaConfiguration>(),
+                    services.GetRequiredService<StaticCaConfiguration>(),
                     services.GetRequiredService<IStoreCaProfiles>(),
                     services.GetRequiredService<IOptions<OpenCertServer.Mcp.McpServerOptions>>(),
                     cancellationToken).ConfigureAwait(false),

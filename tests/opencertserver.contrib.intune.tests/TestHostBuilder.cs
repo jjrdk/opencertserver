@@ -92,7 +92,7 @@ public sealed class TestHostBuilder
                         ContribIntuneExtensions.SyncPolicyName,
                         p => p.RequireAuthenticatedUser().RequireRole(SyncRole)));
                     services.AddInMemoryCertificateStore()
-                        .AddCertificateAuthority(new CaConfiguration(
+                        .AddCertificateAuthority(new StaticCaConfiguration(
                             new CaProfileSet(
                                 "rsa",
                                 new CaProfile

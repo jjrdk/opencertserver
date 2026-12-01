@@ -74,7 +74,7 @@ public sealed class CaProfileTrustConfigurationSteps
         Assert.NotNull(_profile);
         using var profiles = new CaProfileSet("rsa", _profile);
         using var services = new ServiceCollection().AddLogging().AddInMemoryCertificateStore()
-            .AddCertificateAuthority(new CaConfiguration(profiles, [], [], [])).BuildServiceProvider();
+            .AddCertificateAuthority(new StaticCaConfiguration(profiles, [], [], [])).BuildServiceProvider();
         var ca = services.GetRequiredService<ICertificateAuthority>();
         var published = await ca.GetPublishedCertificates("rsa").ConfigureAwait(false);
         Assert.Equal(3, published.Count);

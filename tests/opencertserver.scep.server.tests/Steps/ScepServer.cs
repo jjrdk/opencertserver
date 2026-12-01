@@ -182,7 +182,7 @@ public sealed class ScepServer : IDisposable
                     services.AddAuthorization();
                     services.AddSingleton<TimeProvider>(_time);
                     services = services.AddInMemoryCertificateStore()
-                        .AddCertificateAuthority(new CaConfiguration(
+                        .AddCertificateAuthority(new StaticCaConfiguration(
                             new CaProfileSet(
                                 "rsa",
                                 new CaProfile

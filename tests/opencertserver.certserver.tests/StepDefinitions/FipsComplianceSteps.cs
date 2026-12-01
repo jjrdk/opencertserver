@@ -13,7 +13,7 @@ public sealed class FipsComplianceSteps
 {
     private readonly List<CaProfile> _profiles = [];
     private CaProfileSet? _profileSet;
-    private CaConfiguration? _configuration;
+    private StaticCaConfiguration? _configuration;
     private Exception? _error;
     private bool _enabled;
 
@@ -61,7 +61,7 @@ public sealed class FipsComplianceSteps
     public void WhenTheCaConfigurationIsLoaded()
     {
         Assert.NotNull(_profileSet);
-        _error = Record.Exception(() => _configuration = new CaConfiguration(
+        _error = Record.Exception(() => _configuration = new StaticCaConfiguration(
             _profileSet,
             [],
             [],

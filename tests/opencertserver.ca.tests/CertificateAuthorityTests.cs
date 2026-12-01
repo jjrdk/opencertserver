@@ -58,7 +58,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         );
         var store = new InMemoryCertificateStore();
         _authority = new CertificateAuthority(
-            new CaConfiguration(
+            new StaticCaConfiguration(
                 caProfileSet,
                 ["test"],
                 [],
@@ -468,7 +468,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         var issuerCert = issuerReq.CreateSelfSigned(DateTimeOffset.UtcNow.Date, DateTimeOffset.UtcNow.Date.AddYears(5));
 
         using var authority = new CertificateAuthority(
-            new CaConfiguration(
+            new StaticCaConfiguration(
                 new CaProfileSet(
                     "rsa",
                     new CaProfile
@@ -759,7 +759,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             });
         var store = new InMemoryCertificateStore();
         var authority = new CertificateAuthority(
-            new CaConfiguration(caProfileSet, [], [], []),
+            new StaticCaConfiguration(caProfileSet, [], [], []),
             store,
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
@@ -793,7 +793,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         // The same validators RegisterCaDependencies registers.
         var store = new InMemoryCertificateStore();
         return new CertificateAuthority(
-            new CaConfiguration(caProfileSet, [], [], []),
+            new StaticCaConfiguration(caProfileSet, [], [], []),
             store,
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),

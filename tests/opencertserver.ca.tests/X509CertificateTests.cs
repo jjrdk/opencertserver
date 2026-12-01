@@ -23,7 +23,7 @@ public sealed class X509CertificateTests : IDisposable
             new X500DistinguishedName("CN=Test"),
             TimeSpan.FromHours(1));
         _ca = new CertificateAuthority(
-            new CaConfiguration(
+            new StaticCaConfiguration(
                 new CaProfileSet("default", profile),
                 ["test"],
                 [],

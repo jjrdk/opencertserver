@@ -203,7 +203,7 @@ internal static class Program
                 getPrivateKey: cert => cert.GetECDsaPrivateKey()).ConfigureAwait(false);
             services = services
                 .AddCertificateAuthority(
-                    new CaConfiguration(
+                    new StaticCaConfiguration(
                         new CaProfileSet("rsa", rsaProfile, ecdsaProfile),
                         ocspUrls.ToArray(),
                         crlUrls.ToArray(),

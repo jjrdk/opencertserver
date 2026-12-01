@@ -65,7 +65,7 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
             "default", new X500DistinguishedName("CN=pipeline-ca"), TimeSpan.FromDays(1));
         using var issuer = profile.CertificateChain[0];
         using var issuerKey = profile.PrivateKey;
-        var configuration = new CaConfiguration(new CaProfileSet("default", profile), [], [], []);
+        var configuration = new StaticCaConfiguration(new CaProfileSet("default", profile), [], [], []);
         var services = new ServiceCollection();
         foreach (var validator in _validators)
         {

@@ -69,7 +69,7 @@ public sealed class ReEnrollmentProfileSteps
                         options.RevocationMode = X509RevocationMode.NoCheck;
                     });
                 services.AddSingleton(_store);
-                services.AddCertificateAuthority(new CaConfiguration(_profiles, [], [], []));
+                services.AddCertificateAuthority(new StaticCaConfiguration(_profiles, [], [], []));
                 services.AddEstServer<TestCsrAttributesLoader>();
             })
             .Configure(app => app.UseEstServer(reEnrollPolicy:
@@ -85,7 +85,7 @@ public sealed class ReEnrollmentProfileSteps
         ICertificateAuthority issuingAuthority = records is "present" or "revoked" or "collision"
             ? authority
             : new CertificateAuthority(
-                new CaConfiguration(_profiles, [], [], []), new InMemoryCertificateStore(),
+                new StaticCaConfiguration(_profiles, [], [], []), new InMemoryCertificateStore(),
                 new AcceptTestChain(), new RandomNumberCertificateIdGenerator(),
                 NullLogger<CertificateAuthority>.Instance);
         using var key = RSA.Create(2048);

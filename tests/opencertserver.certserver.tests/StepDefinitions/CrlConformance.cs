@@ -1546,7 +1546,7 @@ public partial class CertificateServerFeatures
     public async Task WhenAMultiProfileCaIsConfiguredWithAnUnpartitionedCrlUrl()
     {
         var profiles = _server.Services.GetRequiredService<IStoreCaProfiles>();
-        var config = new CaConfiguration(profiles, ["test"], ["http://crl.test/ca.crl"], []);
+        var config = new StaticCaConfiguration(profiles, ["test"], ["http://crl.test/ca.crl"], []);
         CrlState.ConfigurationError = await Record.ExceptionAsync(() => config.ValidateCrlUrlsAsync()).ConfigureAwait(false);
     }
 

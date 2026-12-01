@@ -238,7 +238,7 @@ static async Task AddCaCore(IServiceCollection services, IConfiguration configur
             "--ec-published", cert => cert.GetECDsaPrivateKey()).ConfigureAwait(false);
         services
             .AddCertificateAuthority(
-                new CaConfiguration(
+                new StaticCaConfiguration(
                     new CaProfileSet("rsa", rsaProfile, ecdsaProfile),
                     ocspUrls.ToArray(),
                     crlUrls.ToArray(),

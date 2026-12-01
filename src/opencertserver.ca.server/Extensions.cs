@@ -102,7 +102,7 @@ public static class Extensions
         /// <param name="certificateIdGenerator">The certificate ID generator.</param>
         /// <returns>A configured <see cref="IServiceCollection"/>.</returns>
         public IServiceCollection AddCertificateAuthority(
-            CaConfiguration configuration,
+            StaticCaConfiguration configuration,
             IValidateX509Chains? chainValidation = null,
             IGenerateCertificateId? certificateIdGenerator = null)
         {
@@ -121,15 +121,15 @@ public static class Extensions
         /// <param name="certificateIdGenerator">The certificate ID generator.</param>
         /// <returns>A configured <see cref="IServiceCollection"/>.</returns>
         public IServiceCollection AddCertificateAuthority(
-            Func<IServiceProvider, CaConfiguration> configurationFactory,
+            Func<IServiceProvider, StaticCaConfiguration> configurationFactory,
             IValidateX509Chains? chainValidation = null,
             IGenerateCertificateId? certificateIdGenerator = null)
         {
             return services.AddSingleton(configurationFactory)
-                .AddSingleton(sp => sp.GetRequiredService<CaConfiguration>().Profiles)
+                .AddSingleton(sp => sp.GetRequiredService<StaticCaConfiguration>().Profiles)
                 .RegisterCaDependencies()
                 .AddScoped<ICertificateAuthority>(sp => new CertificateAuthority(
-                    sp.GetRequiredService<CaConfiguration>(),
+                    sp.GetRequiredService<StaticCaConfiguration>(),
                     sp.GetRequiredService<IStoreCertificates>(),
                     chainValidation ?? new ValidateAll(),
                     certificateIdGenerator ?? new RandomNumberCertificateIdGenerator(),
@@ -184,7 +184,7 @@ public static class Extensions
                 {
                     AllowPublicEnrollment = allowPublicEnrollment
                 };
-            var config = new CaConfiguration(
+            var config = new StaticCaConfiguration(
                 new CaProfileSet(
                     "default",
                     rsaProfile,

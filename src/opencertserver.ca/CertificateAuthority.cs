@@ -30,7 +30,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
       | X509KeyUsageFlags.KeyEncipherment
       | X509KeyUsageFlags.NonRepudiation;
 
-    private readonly CaConfiguration _config;
+    private readonly StaticCaConfiguration _config;
     private readonly ILogger<ICertificateAuthority> _logger;
     private readonly IStoreCertificates _certificateStore;
     private readonly IValidateX509Chains _x509ChainValidation;
@@ -40,7 +40,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <summary>
     /// Initializes a new instance of the <see cref="CertificateAuthority"/> class.
     /// </summary>
-    /// <param name="config">The <see cref="CaConfiguration"/>.</param>
+    /// <param name="config">The <see cref="StaticCaConfiguration"/>.</param>
     /// <param name="certificateStore">The certificate store.</param>
     /// <param name="x509ChainValidation">The X509 chain validation.</param>
     /// <param name="certificateIdGenerator">The certificate ID generator.</param>
@@ -49,7 +49,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <param name="validators">The request validators to run through the pipeline, or the built-in set when empty.</param>
     /// <exception cref="ArgumentException"></exception>
     public CertificateAuthority(
-        CaConfiguration config,
+        StaticCaConfiguration config,
         IStoreCertificates certificateStore,
         IValidateX509Chains x509ChainValidation,
         IGenerateCertificateId certificateIdGenerator,
@@ -87,7 +87,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <param name="logger">The logger.</param>
     /// <param name="pipeline">The configured validator pipeline.</param>
     public CertificateAuthority(
-        CaConfiguration config,
+        StaticCaConfiguration config,
         IStoreCertificates certificateStore,
         IValidateX509Chains x509ChainValidation,
         IGenerateCertificateId certificateIdGenerator,

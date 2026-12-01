@@ -233,7 +233,7 @@ public partial class EstServer
                         });
                     sc.AddInMemoryCertificateStore()
                         .AddCertificateAuthority(
-                            new CaConfiguration(
+                            new StaticCaConfiguration(
                                 caProfiles,
                                 ["test"],
                                 [],
