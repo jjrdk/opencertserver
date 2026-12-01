@@ -112,7 +112,7 @@ public sealed class ValidatorPipeline : IValidatorPipeline
                     if (result.ShortCircuit)
                     {
                         // Short-circuit: stop the pipeline.
-                        return ValidatorPipelineResult.From(reasons, context.Annotations);
+                        return ValidatorPipelineResult.From(context.RequestId, reasons, context.Annotations);
                     }
 
                     continue; // aggregate mode: record and continue
@@ -133,7 +133,7 @@ public sealed class ValidatorPipeline : IValidatorPipeline
             }
         }
 
-        return ValidatorPipelineResult.From(reasons, context.Annotations);
+        return ValidatorPipelineResult.From(context.RequestId, reasons, context.Annotations);
     }
 
     public async Task<TransformResult> TransformRequest(
@@ -143,8 +143,8 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         var (result, transformed) = await _transformer.Transform(context, cancellationToken);
 
         return !result.IsPassed
-            ? TransformResult.Failed(result.Reason ?? "Request transformation failed.", transformed)
-            : TransformResult.Passed(transformed);
+            ? TransformResult.Failed(context.RequestId, result.Reason ?? "Request transformation failed.")
+            : TransformResult.Passed(context.RequestId, transformed);
     }
 
     /// <inheritdoc/>

@@ -408,6 +408,9 @@ authorize issuance; annotations alone never grant approval.
   `malformedRequest` response.
 - Malformed requests return `malformedRequest`; a refused service returns `unauthorized`; responder
    faults return `internalError` / `tryLater`.
+- `AddCertificateAuthority` shares configured CA profiles for the host lifetime, including when
+  loaded by a configuration factory. Completing an OCSP request does not dispose the issuing
+  certificates or keys needed by subsequent enrollment and status requests.
 
 > See [Implemented standards → OCSP](standards.md#ocsp--rfc-6960) for the full status-value,
 > freshness, and extension behaviour, and `tests/…/Features/OcspConformance.feature` for the

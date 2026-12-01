@@ -175,7 +175,13 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     {
         using var telemetry = CaCoreInstruments.Start("sign_certificate");
         var response = await SignCertificateRequestCore(
-                request, profileName, requestor, reenrollingFrom, notBefore, notAfter, cancellationToken)
+                request,
+                profileName,
+                requestor,
+                reenrollingFrom,
+                notBefore,
+                notAfter,
+                cancellationToken)
             .ConfigureAwait(false);
         telemetry.Complete(response is SignCertificateResponse.Success);
         return response;
@@ -190,19 +196,23 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         DateTimeOffset? notAfter,
         CancellationToken cancellationToken)
     {
-        var transformContext = TransformContext.Create(request, profileName, requestor);
-        var transformResult = await _pipeline.TransformRequest(transformContext, cancellationToken).ConfigureAwait(false);
+        var serialNumber = _certificateIdGenerator.GenerateId();
+        var transformContext = new TransformContext(serialNumber, request, profileName, requestor);
+        var transformResult =
+            await _pipeline.TransformRequest(transformContext, cancellationToken).ConfigureAwait(false);
         if (!transformResult.IsPassed)
         {
             LogCouldNotValidateRequest();
-            return new SignCertificateResponse.Error(false, transformResult.Error ?? "Certificate request transformation failed.");
+            return new SignCertificateResponse.Error(false,
+                transformResult.Error ?? "Certificate request transformation failed.");
         }
 
         request = transformResult.Request!;
         var profile = await _config.Profiles.GetProfile(profileName, cancellationToken).ConfigureAwait(false);
         await _config.ValidateCrlUrlsAsync(cancellationToken).ConfigureAwait(false);
 
-        var context = PreIssuingContext.Create(request, profileName, requestor, reenrollingFrom);
+        var context =
+            new PreIssuingContext(transformResult.RequestId, request, profileName, requestor, reenrollingFrom);
         var validationResult = await _pipeline.RunPre(context, cancellationToken).ConfigureAwait(false);
         if (!validationResult.IsApproved)
         {
@@ -236,15 +246,15 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
             x509SignatureGenerator,
             effectiveNotBefore,
             effectiveNotAfter,
-            _certificateIdGenerator.GenerateId());
+            validationResult.RequestId.ToArray());
 
         var postResult = await _pipeline
             .RunPost(
-                PostIssuingContext.Create(
+                new PostIssuingContext(
+                    cert.SerialNumberBytes,
                     cert,
                     context.Profile,
-                    context.Requestor,
-                    context.RequestId),
+                    context.Requestor),
                 cancellationToken).ConfigureAwait(false);
         if (!postResult.IsApproved)
         {

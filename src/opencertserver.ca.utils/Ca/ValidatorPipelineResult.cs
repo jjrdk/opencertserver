@@ -11,13 +11,14 @@ namespace OpenCertServer.Ca.Utils.Ca;
 /// <param name="Reasons">The rejection reasons (empty when not rejected), joined by the caller.</param>
 /// <param name="Annotations">Annotations recorded by validators (e.g. <see cref="ValidationResult.NeedsApprovalAnnotation"/>).</param>
 public sealed record ValidatorPipelineResult(
+    ReadOnlyMemory<byte> RequestId,
     ValidationOutcome Status,
     IReadOnlyList<string> Reasons,
     IReadOnlyList<string> Annotations)
 {
     /// <summary>A passing pipeline result.</summary>
-    public static readonly ValidatorPipelineResult Passed =
-        new(ValidationOutcome.Passed, [], []);
+    public static ValidatorPipelineResult Passed(ReadOnlyMemory<byte> requestId) =>
+        new(requestId, ValidationOutcome.Passed, [], []);
 
     /// <summary>True when the pipeline rejected the request.</summary>
     public bool IsRejected => Status == ValidationOutcome.Rejected;
@@ -28,13 +29,16 @@ public sealed record ValidatorPipelineResult(
     /// <summary>True when the pipeline requested human approval (and nothing rejected).</summary>
     public bool RequiresApproval => Status == ValidationOutcome.NeedsApproval;
 
-    internal static ValidatorPipelineResult From(IReadOnlyList<string> reasons, IReadOnlyList<string> annotations)
+    internal static ValidatorPipelineResult From(
+        ReadOnlyMemory<byte> requestId,
+        IReadOnlyList<string> reasons,
+        IReadOnlyList<string> annotations)
     {
         var status = reasons.Count > 0
             ? ValidationOutcome.Rejected
             : annotations.Contains(ValidationResult.NeedsApprovalAnnotation)
                 ? ValidationOutcome.NeedsApproval
                 : ValidationOutcome.Passed;
-        return new(status, reasons, annotations);
+        return new(requestId, status, reasons, annotations);
     }
 }

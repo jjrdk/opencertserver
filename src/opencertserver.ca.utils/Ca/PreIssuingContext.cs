@@ -10,25 +10,29 @@ using System.Security.Cryptography.X509Certificates;
 /// </summary>
 public class PreIssuingContext : IssuingContext
 {
-    /// <summary>The certificate request being validated.</summary>
-    public required CertificateRequest Request { get; init; }
-
-    /// <summary>The certificate being reenrolled from, for <c>reEnrollment</c> requests (RFC 7030 §4.4).</summary>
-    public X509Certificate2? ReenrollingFrom { get; init; }
-
-    /// <summary>Create a context for a new enrollment / re-enrollment.</summary>
-    public static PreIssuingContext Create(
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PreIssuingContext"/> class with the specified
+    /// request, profile, requestor identity, request ID, and optional reenrollment certificate.
+    /// </summary>
+    /// <param name="requestId">The unique identifier for the request.</param>
+    /// <param name="request">The certificate request being validated.</param>
+    /// <param name="profile">The profile associated with the request.</param>
+    /// <param name="requestor">The identity of the requestor.</param>
+    /// <param name="reenrollingFrom">The certificate being reenrolled from, if applicable.</param>
+    public PreIssuingContext(
+        ReadOnlyMemory<byte> requestId,
         CertificateRequest request,
         string? profile,
         ClaimsIdentity? requestor,
-        X509Certificate2? reenrollingFrom = null,
-        string? requestId = null) =>
-        new()
-        {
-            Request = request,
-            Profile = profile,
-            Requestor = requestor,
-            ReenrollingFrom = reenrollingFrom,
-            RequestId = requestId
-        };
+        X509Certificate2? reenrollingFrom = null) : base(requestId, profile, requestor)
+    {
+        Request = request;
+        ReenrollingFrom = reenrollingFrom;
+    }
+
+    /// <summary>The certificate request being validated.</summary>
+    public CertificateRequest Request { get; }
+
+    /// <summary>The certificate being reenrolled from, for <c>reEnrollment</c> requests (RFC 7030 §4.4).</summary>
+    public X509Certificate2? ReenrollingFrom { get; }
 }

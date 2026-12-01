@@ -3,19 +3,22 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace OpenCertServer.Ca.Utils.Ca;
 
-public class TransformContext
-    : IssuingContext
+/// <summary>
+/// Represents the context for a certificate request transformation, including the request, profile, and requestor information.
+/// </summary>
+public class TransformContext : IssuingContext
 {
-    public CertificateRequest Request { get; init; } = null!;
-
-    public static TransformContext Create(
+    public TransformContext(
+        byte[] requestId,
         CertificateRequest request,
         string? profile,
-        ClaimsIdentity? requestor) =>
-        new()
-        {
-            Request = request,
-            Profile = profile,
-            Requestor = requestor
-        };
+        ClaimsIdentity? requestor) : base(requestId, profile, requestor)
+    {
+        Request = request;
+    }
+
+    /// <summary>
+    /// Gets the certificate request associated with this transformation context.
+    /// </summary>
+    public CertificateRequest Request { get; }
 }

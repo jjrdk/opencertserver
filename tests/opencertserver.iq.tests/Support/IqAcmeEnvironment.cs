@@ -441,7 +441,7 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
     private void StaticIp(CreateContainerParameters parameters, string ip)
     {
         parameters.NetworkingConfig ??= new NetworkingConfig();
-        if (!parameters.NetworkingConfig.EndpointsConfig.TryGetValue(_network.Name, out var endpoint))
+        if (!parameters.NetworkingConfig.EndpointsConfig!.TryGetValue(_network.Name, out var endpoint))
         {
             endpoint = new EndpointSettings();
             parameters.NetworkingConfig.EndpointsConfig[_network.Name] = endpoint;

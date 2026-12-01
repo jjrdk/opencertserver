@@ -126,7 +126,7 @@ public static class Extensions
             IGenerateCertificateId? certificateIdGenerator = null)
         {
             return services.AddSingleton(configurationFactory)
-                .AddTransient(sp => sp.GetRequiredService<CaConfiguration>().Profiles)
+                .AddSingleton(sp => sp.GetRequiredService<CaConfiguration>().Profiles)
                 .RegisterCaDependencies()
                 .AddScoped<ICertificateAuthority>(sp => new CertificateAuthority(
                     sp.GetRequiredService<CaConfiguration>(),

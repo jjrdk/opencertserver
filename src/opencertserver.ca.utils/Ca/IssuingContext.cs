@@ -2,16 +2,34 @@ using System.Security.Claims;
 
 namespace OpenCertServer.Ca.Utils.Ca;
 
-public class IssuingContext
+/// <summary>
+/// Represents the context for a certificate request issuance, including the request ID, profile,
+/// and requestor information.
+/// </summary>
+public abstract class IssuingContext
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="IssuingContext"/> class with the specified request ID,
+    /// profile, and requestor identity.
+    /// </summary>
+    /// <param name="requestId">The request ID.</param>
+    /// <param name="profile">The issuing profile.</param>
+    /// <param name="requestor">The authenticated requestor identity.</param>
+    protected IssuingContext(ReadOnlyMemory<byte> requestId, string? profile, ClaimsIdentity? requestor)
+    {
+        RequestId = requestId;
+        Profile = profile;
+        Requestor = requestor;
+    }
+
     /// <summary>The issuing profile (may be <c>null</c> for the default profile).</summary>
-    public string? Profile { get; init; }
+    public string? Profile { get; }
 
     /// <summary>The authenticated requestor identity, or <c>null</c> when unauthenticated.</summary>
-    public ClaimsIdentity? Requestor { get; init; }
+    public ClaimsIdentity? Requestor { get; }
 
-    /// <summary>The request-id (from T03) when present, otherwise <c>null</c>.</summary>
-    public string? RequestId { get; init; }
+    /// <summary>The request-id.</summary>
+    public ReadOnlyMemory<byte> RequestId { get; }
 
     /// <summary>
     /// Annotations accumulated by earlier validators (e.g. <see cref="ValidationResult.NeedsApprovalAnnotation"/>).

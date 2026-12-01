@@ -19,6 +19,7 @@ public sealed partial class ValidatorPipelineSteps
     private PreIssuingContext _preContext;
     private PostIssuingContext _postContext;
     private ValidatorPipelineResult _result;
+    private static readonly RandomNumberCertificateIdGenerator IdGenerator = new();
 
     public ValidatorPipelineSteps(ScenarioContext scenarioContext)
     {
@@ -26,7 +27,7 @@ public sealed partial class ValidatorPipelineSteps
         _validators = new List<RecordingValidator>();
         _preContext = null!;
         _postContext = null!;
-        _result = ValidatorPipelineResult.Passed;
+        _result = ValidatorPipelineResult.Passed(IdGenerator.GenerateId());
     }
 
     [Given(@"a certificate request that is otherwise valid")]
@@ -34,7 +35,7 @@ public sealed partial class ValidatorPipelineSteps
     {
         _validators.Clear();
         _executedPhases.Clear();
-        _result = ValidatorPipelineResult.Passed;
+        _result = ValidatorPipelineResult.Passed(IdGenerator.GenerateId());
         _preContext = null!;
     }
 
@@ -72,7 +73,7 @@ public sealed partial class ValidatorPipelineSteps
     [When(@"the pipeline runs the request")]
     public Task When_The_Pipeline_Runs_The_Request()
     {
-        _preContext = PreIssuingContext.Create(SampleRequest, null, null);
+        _preContext = new PreIssuingContext(IdGenerator.GenerateId(), SampleRequest, null, null);
         _result = BuildPipeline().RunPre(_preContext).GetAwaiter().GetResult();
         return Task.CompletedTask;
     }
@@ -80,7 +81,7 @@ public sealed partial class ValidatorPipelineSteps
     [When(@"the pipeline runs the post-issue phase with the signed certificate")]
     public Task When_The_Pipeline_Runs_The_Post_Issue_Phase_With_The_Signed_Certificate()
     {
-        _postContext = PostIssuingContext.Create(SampleIssuedCertificate, null, null);
+        _postContext = new PostIssuingContext(IdGenerator.GenerateId(), SampleIssuedCertificate, null, null);
         _result = BuildPipeline().RunPost(_postContext).GetAwaiter().GetResult();
         return Task.CompletedTask;
     }

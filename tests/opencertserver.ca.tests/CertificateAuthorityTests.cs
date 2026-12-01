@@ -313,7 +313,8 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            PreIssuingContext.Create(
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
                 req,
                 profile: null,
                 requestor: new ClaimsIdentity([
@@ -344,7 +345,8 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            PreIssuingContext.Create(
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
                 req,
                 profile: null,
                 requestor: new ClaimsIdentity([
@@ -369,7 +371,8 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            PreIssuingContext.Create(
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
                 req,
                 profile: null,
                 requestor: new ClaimsIdentity([
@@ -401,7 +404,8 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            PreIssuingContext.Create(
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
                 req,
                 profile: null,
                 requestor: new ClaimsIdentity([
@@ -429,7 +433,8 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            PreIssuingContext.Create(
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
                 req,
                 profile: null,
                 requestor: new ClaimsIdentity([], "test")),
@@ -614,11 +619,11 @@ public sealed class CertificateAuthorityTests : IDisposable
         var nextRequest = CreateCertificateRequest(nextKey);
 
         var error = await validator.Validate(
-            PreIssuingContext.Create(
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
                 request: nextRequest,
                 profile: "rsa",
                 reenrollingFrom: previous,
-                requestId: null,
                 requestor: null),
             TestContext.Current.CancellationToken);
 

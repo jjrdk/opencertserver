@@ -15,6 +15,7 @@ public record CaConfiguration : IDisposable
     /// <param name="crlUrls">The URLs for CRL distribution points.</param>
     /// <param name="caIssuersUrls">The URLs for CA issuer information.</param>
     /// <param name="strictOcspHttpBinding">Whether to enforce strict OCSP HTTP binding, including content-type validation for POST requests.</param>
+    /// <param name="fips">The FIPS configuration.</param>
     public CaConfiguration(
         IStoreCaProfiles profiles,
         string[] ocspUrls,

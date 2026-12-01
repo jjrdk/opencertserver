@@ -126,7 +126,8 @@ public static class RevocationHandler
                             identity.NameClaimType,
                             identity.RoleClaimType);
                         var validationResult = await validatorPipeline.RunRevoke(
-                            RevokeContext.Create(profileName, requestor, targetCertificate),
+                            new RevokeContext(targetCertificate.SerialNumberBytes, profileName, requestor,
+                                targetCertificate),
                             context.RequestAborted).ConfigureAwait(false);
                         if (validationResult.IsApproved)
                         {
