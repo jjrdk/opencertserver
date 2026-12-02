@@ -283,7 +283,7 @@ public static class AccountEndpoints
 
                 var requestUrl = context.Request.GetDisplayUrl();
                 externalAccountId = await eabService
-                    .ValidateAsync(payload.ExternalAccountBinding!.Value, header.Jwk, requestUrl, cancellationToken)
+                    .Validate(payload.ExternalAccountBinding!.Value, header.Jwk, requestUrl, cancellationToken)
                     .ConfigureAwait(false);
             }
 

@@ -20,7 +20,7 @@ public interface IRequestValidationService
     /// <param name="endpointName">The resolved endpoint name for the ACME route.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task representing the asynchronous validation operation.</returns>
-    Task ValidateRequestAsync(
+    Task ValidateRequest(
         JwsPayload request,
         AcmeHeader header,
         string requestUrl,

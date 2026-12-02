@@ -43,5 +43,5 @@ public class CertificateRequestSnapshot
 
     public ImmutableArray<byte> PublicKey { get; }
 
-    public X500DistinguishedName SubjectName { get{ return new X500DistinguishedName(_subjectName.AsSpan()); } }
+    public X500DistinguishedName SubjectName { get { return new X500DistinguishedName(_subjectName.AsSpan()); } }
 }

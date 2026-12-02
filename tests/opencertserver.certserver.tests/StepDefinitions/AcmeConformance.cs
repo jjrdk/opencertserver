@@ -2080,7 +2080,7 @@ public partial class CertificateServerFeatures
     {
         var eabService = GetRequiredService<IExternalAccountBindingService>();
         AcmeState.EabKeyIsActive =
-            await eabService.HasActiveKeyAsync(keyId, CancellationToken.None).ConfigureAwait(false);
+            await eabService.HasActiveKey(keyId, CancellationToken.None).ConfigureAwait(false);
     }
 
     [Then("the external account key MUST be reported as active")]

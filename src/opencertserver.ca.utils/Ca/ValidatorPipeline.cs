@@ -140,10 +140,10 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         }
 
         return ValidatorPipelineResult.From(context.RequestId, context switch
-            {
-                IssuingContext pre => pre.OriginalRequest,
-                _ => null
-            },
+        {
+            IssuingContext pre => pre.OriginalRequest,
+            _ => null
+        },
             reasons,
             context.Annotations);
     }

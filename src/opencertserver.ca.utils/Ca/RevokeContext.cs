@@ -22,7 +22,7 @@ public sealed class RevokeContext : RequestContext
         ReadOnlyMemory<byte> requestId,
         string? profile,
         ClaimsIdentity? requestor,
-        X509Certificate2 issuedCertificate):base(requestId, profile, requestor)
+        X509Certificate2 issuedCertificate) : base(requestId, profile, requestor)
     {
         IssuedCertificate = issuedCertificate;
     }

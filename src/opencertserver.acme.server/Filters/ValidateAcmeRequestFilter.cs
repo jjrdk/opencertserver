@@ -33,7 +33,7 @@ public sealed class ValidateAcmeRequestFilter : IEndpointFilter
 
         var acmeHeader = payload.ToAcmeHeader();
         var endpointName = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;
-        await _validationService.ValidateRequestAsync(payload, acmeHeader, context.HttpContext.Request.GetDisplayUrl(),
+        await _validationService.ValidateRequest(payload, acmeHeader, context.HttpContext.Request.GetDisplayUrl(),
             context.HttpContext.Request.ContentType,
             endpointName,
             context.HttpContext.RequestAborted).ConfigureAwait(false);
