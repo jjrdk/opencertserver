@@ -15,8 +15,7 @@ their ordering with `IsDependentOn`, so a single entry point runs the whole pipe
 | `Build` | `Restore-Nuget-Packages` | Compiles the solution. |
 | `Tests` | `Build` | Runs the test suites. |
 | `Pack` | `Tests` | Produces the NuGet packages. |
-| `Linux-Docker-Build` | `Build` | Builds framework-qualified .NET 10 and 11 Linux Docker images (`Cake.Docker`). |
-| `Appliance-Docker-Build` | `Pack` | Publishes each appliance role for .NET 10 and 11 and builds framework-tagged images. |
+| `Linux-Docker-Build` | `Pack` | Publishes the .NET 10 Linux server and builds the Docker image (`Cake.Docker`).
 | `CLI Publish` | `Linux-Docker-Build` | Publishes the `opencert` CLI as trimmed, self-contained single-file binaries. |
 | `Default` | `CLI Publish` | Runs the build, Linux image, and CLI publish chain. |
 
@@ -37,19 +36,21 @@ dotnet run --project build/opencertserver.build -- Tests
 (`linux-musl-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `win-x64`, `win-x86`,
 `win-arm64`), each published trimmed and self-contained as a single file with compression.
 
-`Linux-Docker-Build` tags each image with `latest-<tfm>` and `<version>-<tfm>`.
-For compatibility, the .NET 10 image also receives the unqualified `latest` and
-`<version>` tags.
+`Linux-Docker-Build` tags the image with `latest` and `<version>`. The current task does not emit framework-qualified or .NET 11 tags.
+
+`Directory.Build.props` packs each project's own `README.md` at the package root
+and sets `PackageReadmeFile` to identify it as the readme displayed on NuGet.org.
+Including the file alone does not set the package's readme metadata.
 
 ## Dependencies
 
 - `Cake.Frosting` — the task runner.
 - `Cake.Docker` — the Linux Docker image build.
 - `GitVersion.MsBuild` / `GitVersion.Tool` — semantic versioning. Frosting installs
-  the platform-specific .NET tool at host startup. The Version task uses GitVersion 7's
-  `--output json --no-normalize` CLI and `VersionSourceDistance` output field.
+  `GitVersion.Tool` 6.3.0 at host startup, and the Version task uses Cake's
+  GitVersion API with `NoNormalize` and `CommitsSinceVersionSource`.
 - `System.Security.Cryptography.Pkcs` — used by the packaging tasks.
 
 The version is not hard-coded; it is read from Git history by `GitVersion`, so tag the
 repository to control release versions.
-For a `beta/<name>` branch, the build version is `<name>-<VersionSourceDistance>`.
+For a `beta/<name>` branch, the build version is `<MajorMinorPatch>-<name>.<CommitsSinceVersionSource>`.
