@@ -6,6 +6,7 @@
         <Product>OpenCertServer</Product>
         <Copyright>Reimers.dk © 2020 - 2026</Copyright>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
         <RepositoryType>git</RepositoryType>
         <PackageProjectUrl>https://github.com/jjrdk/opencertserver</PackageProjectUrl>
         <RepositoryUrl>https://github.com/jjrdk/opencertserver</RepositoryUrl>
