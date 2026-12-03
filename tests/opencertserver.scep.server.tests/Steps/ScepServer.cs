@@ -585,6 +585,14 @@ public sealed class ScepServer : IDisposable
         await ReadCertRep().ConfigureAwait(false);
     }
 
+    [Given("the sender nonce is {string}")]
+    public void GivenSenderNonce(string hex)
+    {
+        var nonce = Convert.FromHexString(hex);
+        Assert.Equal(_senderNonce.Length, nonce.Length);
+        nonce.CopyTo(_senderNonce, 0);
+    }
+
     [When("a client sends a request whose senderNonce is encoded as an INTEGER")]
     public async Task WhenNonceIsInteger()
     {

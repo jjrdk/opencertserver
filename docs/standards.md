@@ -279,7 +279,8 @@ another key, the UPN carried into the certificate, a CA certificate refused, ren
 previous certificate, a look-alike issuer, another subject or subjectAltName, a revoked certificate,
 renewal through another profile of the same CA key, renewal below a root that is only
 published, replay, a new request under an earlier transaction ID, a refused request not
-remembered, a full replay store, a malformed signed attribute, no validator, the reply
+remembered, a full replay store, an INTEGER-typed `senderNonce` (including leading-zero,
+all-zero and high-bit values across all storage backends), no validator, the reply
 algorithm, and the `senderNonce` length. The test client builds real SCEP messages with `SignedCms` and
 `EnvelopedCms`, so the server is exercised over HTTP the way a device would.
 * [IQ ScepEnrollment.feature](../tests/opencertserver.iq.tests/Features/ScepEnrollment.feature) —
