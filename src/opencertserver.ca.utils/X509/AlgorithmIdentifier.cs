@@ -46,8 +46,12 @@ public class AlgorithmIdentifier : IAsnValue
                 sequenceReader.ReadSequence();
                 break;
             default:
+                if (!Oids.IsPostQuantumSignatureOid(AlgorithmOid.Value))
+                {
+                    sequenceReader.ReadNull();
+                }
+
                 // Skip parameters for others (should be NULL)
-                sequenceReader.ReadNull();
                 break;
         }
 
@@ -75,7 +79,7 @@ public class AlgorithmIdentifier : IAsnValue
         {
             writer.WriteObjectIdentifier(CurveOid.Value);
         }
-        else
+        else if (!Oids.IsPostQuantumSignatureOid(AlgorithmOid.Value))
         {
             writer.WriteNull();
         }

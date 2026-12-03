@@ -3,7 +3,10 @@ namespace OpenCertServer.Ca;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using OpenCertServer.Ca.Utils;
 using OpenCertServer.Ca.Utils.Ca;
+
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
 
 /// <summary>
 /// Selects the available FIPS-oriented CA profile policy.
@@ -12,7 +15,7 @@ public enum FipsProfile
 {
     /// <summary>
     /// Requires RSA keys of at least 3072 bits, named NIST P-256/P-384/P-521 ECDSA keys,
-    /// and SHA-256 or stronger certificate signatures.
+    /// SHA-256 or stronger classical certificate signatures, and pure ML-DSA or SLH-DSA.
     /// </summary>
     FipsOriented
 }
@@ -23,18 +26,6 @@ public enum FipsProfile
 /// </summary>
 public sealed class FipsConfig : IValidateCaProfileRollover
 {
-    private const string Sha1Oid = "1.3.14.3.2.26";
-    private const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
-    private const string Sha384Oid = "2.16.840.1.101.3.4.2.2";
-    private const string Sha512Oid = "2.16.840.1.101.3.4.2.3";
-    private const string RsaPssOid = "1.2.840.113549.1.1.10";
-    private const string RsaSha256Oid = "1.2.840.113549.1.1.11";
-    private const string RsaSha384Oid = "1.2.840.113549.1.1.12";
-    private const string RsaSha512Oid = "1.2.840.113549.1.1.13";
-    private const string EcdsaSha256Oid = "1.2.840.10045.4.3.2";
-    private const string EcdsaSha384Oid = "1.2.840.10045.4.3.3";
-    private const string EcdsaSha512Oid = "1.2.840.10045.4.3.4";
-
     /// <summary>
     /// Gets or sets whether the FIPS-oriented profile policy is enforced.
     /// </summary>
@@ -131,44 +122,63 @@ public sealed class FipsConfig : IValidateCaProfileRollover
 
     private static void ValidateCertificate(CaProfile profile, X509Certificate2 certificate, string purpose)
     {
-        using var rsa = certificate.GetRSAPublicKey();
-        if (rsa is not null)
+        var publicKeyOid = certificate.PublicKey.Oid.Value;
+        if (Oids.IsPostQuantumSignatureOid(publicKeyOid))
         {
-            ValidateKey(rsa, $"CA profile '{profile.Name}' {purpose} certificate '{certificate.Subject}'");
+            if (!HasAbsentPostQuantumPublicKeyParameters(certificate))
+            {
+                throw new InvalidOperationException(
+                    $"CA profile '{profile.Name}' {purpose} certificate '{certificate.Subject}' " +
+                    "has post-quantum public key parameters; parameters must be absent.");
+            }
         }
         else
         {
-            using var ecdsa = certificate.GetECDsaPublicKey();
-            if (ecdsa is null)
+            using var rsa = certificate.GetRSAPublicKey();
+            if (rsa is not null)
             {
-                throw new InvalidOperationException(
-                    $"CA profile '{profile.Name}' {purpose} contains unsupported public key algorithm " +
-                    $"'{certificate.PublicKey.Oid.Value}'.");
+                ValidateKey(rsa, $"CA profile '{profile.Name}' {purpose} certificate '{certificate.Subject}'");
             }
+            else
+            {
+                using var ecdsa = certificate.GetECDsaPublicKey();
+                if (ecdsa is null)
+                {
+                    throw new InvalidOperationException(
+                        $"CA profile '{profile.Name}' {purpose} contains unsupported public key algorithm " +
+                        $"'{publicKeyOid}'.");
+                }
 
-            ValidateKey(ecdsa, $"CA profile '{profile.Name}' {purpose} certificate '{certificate.Subject}'");
+                ValidateKey(ecdsa, $"CA profile '{profile.Name}' {purpose} certificate '{certificate.Subject}'");
+            }
         }
 
         if (!HasSha256OrStrongerSignature(certificate))
         {
             throw new InvalidOperationException(
                 $"CA profile '{profile.Name}' {purpose} certificate '{certificate.Subject}' " +
-                "does not use a supported SHA-256-or-stronger signature algorithm.");
+                "does not use a supported SHA-256-or-stronger or pure post-quantum signature algorithm.");
         }
     }
 
-    private static void ValidateKey(AsymmetricAlgorithm key, string description)
+    private static void ValidateKey(IDisposable key, string description)
     {
         switch (key)
         {
-            case RSA rsa when rsa.KeySize >= 3072:
+            case MLDsa mlDsa:
+                _ = Oids.GetPostQuantumSignatureOid(mlDsa.Algorithm.Name);
+                return;
+            case SlhDsa slhDsa:
+                _ = Oids.GetPostQuantumSignatureOid(slhDsa.Algorithm.Name);
+                return;
+            case RSA { KeySize: >= 3072 }:
                 return;
             case RSA rsa:
                 throw new InvalidOperationException(
                     $"{description} uses RSA-{rsa.KeySize}; the minimum is RSA-3072.");
             case ECDsa ecdsa:
                 var curveOid = ecdsa.ExportParameters(includePrivateParameters: false).Curve.Oid.Value;
-                if (curveOid is "1.2.840.10045.3.1.7" or "1.3.132.0.34" or "1.3.132.0.35")
+                if (curveOid is Oids.secp256r1 or Oids.secp384r1 or Oids.secp521r1)
                 {
                     return;
                 }
@@ -187,11 +197,25 @@ public sealed class FipsConfig : IValidateCaProfileRollover
         {
             var outerReader = new AsnReader(certificate.RawData, AsnEncodingRules.DER);
             var certificateSequence = outerReader.ReadSequence();
-            _ = certificateSequence.ReadEncodedValue();
-            var signatureAlgorithm = certificateSequence.ReadSequence();
+            var encodedTbs = certificateSequence.ReadEncodedValue();
+            var encodedSignatureAlgorithm = certificateSequence.ReadEncodedValue();
+            var signatureAlgorithm = new AsnReader(encodedSignatureAlgorithm, AsnEncodingRules.DER).ReadSequence();
             var signatureOid = signatureAlgorithm.ReadObjectIdentifier();
 
-            if (signatureOid == RsaPssOid)
+            if (Oids.IsPostQuantumSignatureOid(signatureOid))
+            {
+                var tbs = new AsnReader(encodedTbs, AsnEncodingRules.DER).ReadSequence();
+                if (tbs.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0)))
+                {
+                    _ = tbs.ReadEncodedValue();
+                }
+
+                _ = tbs.ReadEncodedValue(); // serial number
+                return !signatureAlgorithm.HasData &&
+                    encodedSignatureAlgorithm.Span.SequenceEqual(tbs.ReadEncodedValue().Span);
+            }
+
+            if (signatureOid == Oids.RsaPss)
             {
                 if (!signatureAlgorithm.HasData)
                 {
@@ -211,10 +235,10 @@ public sealed class FipsConfig : IValidateCaProfileRollover
 
             var signatureHashOid = signatureOid switch
             {
-                RsaSha256Oid or EcdsaSha256Oid => Sha256Oid,
-                RsaSha384Oid or EcdsaSha384Oid => Sha384Oid,
-                RsaSha512Oid or EcdsaSha512Oid => Sha512Oid,
-                _ => Sha1Oid
+                Oids.RsaPkcs1Sha256 or Oids.ECDsaWithSha256 => Oids.Sha256,
+                Oids.RsaPkcs1Sha384 or Oids.ECDsaWithSha384 => Oids.Sha384,
+                Oids.RsaPkcs1Sha512 or Oids.ECDsaWithSha512 => Oids.Sha512,
+                _ => Oids.Sha1
             };
             return IsSha256OrStronger(signatureHashOid);
         }
@@ -226,8 +250,8 @@ public sealed class FipsConfig : IValidateCaProfileRollover
 
     private static bool HasCompliantRsaPssParameters(AsnReader parameters)
     {
-        var hashOid = Sha1Oid;
-        var maskHashOid = Sha1Oid;
+        var hashOid = Oids.Sha1;
+        var maskHashOid = Oids.Sha1;
         var saltLength = new System.Numerics.BigInteger(20);
         var trailerField = System.Numerics.BigInteger.One;
         var previousTag = -1;
@@ -288,11 +312,10 @@ public sealed class FipsConfig : IValidateCaProfileRollover
 
     private static string ReadExplicitMaskHashAlgorithm(AsnReader parameters, Asn1Tag tag)
     {
-        const string mgf1Oid = "1.2.840.113549.1.1.8";
         var explicitValue = parameters.ReadSequence(tag);
         var maskAlgorithm = explicitValue.ReadSequence();
         var maskOid = maskAlgorithm.ReadObjectIdentifier();
-        if (maskOid != mgf1Oid || !maskAlgorithm.HasData)
+        if (maskOid != Oids.Mgf1 || !maskAlgorithm.HasData)
         {
             throw new AsnContentException();
         }
@@ -333,5 +356,32 @@ public sealed class FipsConfig : IValidateCaProfileRollover
     }
 
     private static bool IsSha256OrStronger(string oid) =>
-        oid is Sha256Oid or Sha384Oid or Sha512Oid;
+        oid is Oids.Sha256 or Oids.Sha384 or Oids.Sha512;
+
+    private static bool HasAbsentPostQuantumPublicKeyParameters(X509Certificate2 certificate)
+    {
+        try
+        {
+            var outer = new AsnReader(certificate.RawData, AsnEncodingRules.DER).ReadSequence();
+            var tbs = outer.ReadSequence();
+            if (tbs.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0)))
+            {
+                _ = tbs.ReadEncodedValue();
+            }
+
+            for (var i = 0; i < 5; i++)
+            {
+                _ = tbs.ReadEncodedValue();
+            }
+
+            var subjectPublicKeyInfo = tbs.ReadSequence();
+            var algorithm = subjectPublicKeyInfo.ReadSequence();
+            var oid = algorithm.ReadObjectIdentifier();
+            return Oids.IsPostQuantumSignatureOid(oid) && !algorithm.HasData;
+        }
+        catch (AsnContentException)
+        {
+            return false;
+        }
+    }
 }
