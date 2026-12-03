@@ -30,6 +30,7 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
     private Exception? _error;
     private byte[]? _crl;
     private X509Certificate2? _oldCa;
+    private X509Certificate2? _reenrolled;
 
     [Then("post-quantum algorithm {string} has OID {string} and friendly name {string}")]
     public void ThenAlgorithmIsRegistered(string algorithm, string expectedOid, string expectedFriendlyName)
@@ -79,6 +80,23 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
             await _authority!.SignCertificateRequestPem(pem)).Certificate);
         _issued.Add(Assert.IsType<SignCertificateResponse.Success>(
             await _authority.SignCertificateRequest(_request)).Certificate);
+    }
+
+    [When("an interoperability certificate is re-enrolled")]
+    public async Task WhenReEnrolled()
+    {
+        var response = await _authority!.SignCertificateRequest(
+            _request,
+            profileName: "interop",
+            reenrollingFrom: _issued[0]);
+        _reenrolled = (response as SignCertificateResponse.Success)?.Certificate;
+    }
+
+    [Then("the CA accepts the post-quantum re-enrollment")]
+    public void ThenReEnrollmentSucceeds()
+    {
+        Assert.NotNull(_reenrolled);
+        VerifyChain(_reenrolled, _profile.CertificateChain[0]);
     }
 
     [Then("both interoperability certificates have valid issuer signatures and the requested public key")]
@@ -387,6 +405,7 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
             certificate.Dispose();
         }
 
+        _reenrolled?.Dispose();
         _subjectKey?.Dispose();
         _oldCa?.Dispose();
         _authority?.Dispose();

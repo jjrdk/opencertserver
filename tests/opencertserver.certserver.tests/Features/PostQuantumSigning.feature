@@ -94,6 +94,17 @@ Feature: Post-quantum CA signing
       | ML-DSA-65          | SLH-DSA-SHA2-128f  |
       | SLH-DSA-SHA2-128f  | ML-DSA-65          |
 
+  Scenario Outline: Re-enrollment accepts certificates signed by post-quantum CAs
+    Given a signing CA using "<Issuer>" and a CSR using "RSA"
+    When the CA signs the post-quantum interoperability CSR through both APIs
+    And an interoperability certificate is re-enrolled
+    Then the CA accepts the post-quantum re-enrollment
+
+    Examples:
+      | Issuer            |
+      | ML-DSA-65         |
+      | SLH-DSA-SHA2-128f |
+
   Scenario Outline: Every standardized parameter set signs and revokes certificates
     Given a signing CA using "<Algorithm>" and a CSR using "<Algorithm>"
     When the CA signs the post-quantum interoperability CSR through both APIs
