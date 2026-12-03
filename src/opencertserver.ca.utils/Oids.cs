@@ -2,6 +2,8 @@ namespace OpenCertServer.Ca.Utils;
 
 using System.Security.Cryptography;
 
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
+
 /// <summary>
 /// Provides object identifier (OID) constants and friendly names used across cryptographic and X.509 operations.
 /// </summary>
@@ -2147,10 +2149,12 @@ public static class Oids
     /// <summary>
     /// Executes the GetSignatureAlgorithmOid operation.
     /// </summary>
-    public static string GetSignatureAlgorithmOid(HashAlgorithmName hashAlgorithm, AsymmetricAlgorithm publicKey)
+    public static string GetSignatureAlgorithmOid(HashAlgorithmName hashAlgorithm, IDisposable publicKey)
     {
         return (hashAlgorithm.Name, publicKey) switch
         {
+            (_, MLDsa mlDsa) => GetPostQuantumSignatureOid(mlDsa.Algorithm.Name).Value!,
+            (_, SlhDsa slhDsa) => GetPostQuantumSignatureOid(slhDsa.Algorithm.Name).Value!,
             //            (nameof(SHA256), RSA) => "1.2.840.113549.1.1.1", // rsassaPkcs
             //            (nameof(SHA384), RSA) => "1.2.840.113549.1.1.1",
             //            (nameof(SHA512), RSA) => "1.2.840.113549.1.1.1",
@@ -2166,4 +2170,35 @@ public static class Oids
                 $"Unsupported signature algorithm: {hashAlgorithm.Name} with key type {publicKey.GetType()}.")
         };
     }
+
+    private static readonly Dictionary<string, (string Value, string FriendlyName)> PostQuantumSignatures =
+        new(StringComparer.Ordinal)
+        {
+            ["ML-DSA-44"] = (MLDsa44, MLDsa44FriendlyName),
+            ["ML-DSA-65"] = (MLDsa65, MLDsa65FriendlyName),
+            ["ML-DSA-87"] = (MLDsa87, MLDsa87FriendlyName),
+            ["SLH-DSA-SHA2-128s"] = (SlhDsaSha2_128s, SlhDsaSha2_128sFriendlyName),
+            ["SLH-DSA-SHA2-128f"] = (SlhDsaSha2_128f, SlhDsaSha2_128fFriendlyName),
+            ["SLH-DSA-SHA2-192s"] = (SlhDsaSha2_192s, SlhDsaSha2_192sFriendlyName),
+            ["SLH-DSA-SHA2-192f"] = (SlhDsaSha2_192f, SlhDsaSha2_192fFriendlyName),
+            ["SLH-DSA-SHA2-256s"] = (SlhDsaSha2_256s, SlhDsaSha2_256sFriendlyName),
+            ["SLH-DSA-SHA2-256f"] = (SlhDsaSha2_256f, SlhDsaSha2_256fFriendlyName),
+            ["SLH-DSA-SHAKE-128s"] = (SlhDsaShake128s, SlhDsaShake128sFriendlyName),
+            ["SLH-DSA-SHAKE-128f"] = (SlhDsaShake128f, SlhDsaShake128fFriendlyName),
+            ["SLH-DSA-SHAKE-192s"] = (SlhDsaShake192s, SlhDsaShake192sFriendlyName),
+            ["SLH-DSA-SHAKE-192f"] = (SlhDsaShake192f, SlhDsaShake192fFriendlyName),
+            ["SLH-DSA-SHAKE-256s"] = (SlhDsaShake256s, SlhDsaShake256sFriendlyName),
+            ["SLH-DSA-SHAKE-256f"] = (SlhDsaShake256f, SlhDsaShake256fFriendlyName)
+        };
+
+    /// <summary>Gets the pure post-quantum signature OID and friendly name for an exact parameter-set name.</summary>
+    public static Oid GetPostQuantumSignatureOid(string algorithmName) =>
+        PostQuantumSignatures.TryGetValue(algorithmName, out var algorithm)
+            ? new Oid(algorithm.Value, algorithm.FriendlyName)
+            : throw new ArgumentException($"Unsupported post-quantum signature algorithm '{algorithmName}'.",
+                nameof(algorithmName));
+
+    /// <summary>Identifies the pure FIPS 204/205 signature algorithms, excluding prehash and composite schemes.</summary>
+    public static bool IsPostQuantumSignatureOid(string? oid) =>
+        PostQuantumSignatures.Values.Any(algorithm => algorithm.Value == oid);
 }

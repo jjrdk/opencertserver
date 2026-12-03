@@ -6,6 +6,8 @@ using System.Security.Cryptography.X509Certificates;
 using X509;
 using X509Extensions;
 
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
+
 /// <summary>
 /// Defines extension methods for encoding and decoding various types.
 /// </summary>
@@ -24,7 +26,7 @@ public static class EncodingExtensions
         }
     }
 
-    extension(AsymmetricAlgorithm asymmetricAlgorithm)
+    extension(IDisposable asymmetricAlgorithm)
     {
         /// <summary>
         /// Verifies a digital signature using the specified asymmetric algorithm.
@@ -45,6 +47,8 @@ public static class EncodingExtensions
                     rsa.VerifyData(data, signature, hashAlgorithm, RSASignaturePadding.Pss),
                 ECDsa ecdsa => ecdsa.VerifyData(data, signature, hashAlgorithm,
                     DSASignatureFormat.Rfc3279DerSequence),
+                MLDsa mlDsa => hashAlgorithm == default && mlDsa.VerifyData(data, signature),
+                SlhDsa slhDsa => hashAlgorithm == default && slhDsa.VerifyData(data, signature),
                 _ => throw new NotSupportedException($"Public key type {asymmetricAlgorithm.GetType()} not supported.")
             };
         }
@@ -104,6 +108,8 @@ public static class EncodingExtensions
                 "1.2.840.10045.4.3.3" => HashAlgorithmName.SHA384,
                 "1.2.840.10045.4.3.4" => HashAlgorithmName.SHA512,
                 "1.2.840.10045.4.1" => HashAlgorithmName.SHA1, // ecdsa-with-SHA1
+                _ when Oids.IsPostQuantumSignatureOid(value)
+                    => default, // Pure post-quantum signatures do not take an external hash.
                 _ => throw new CryptographicException($"Unsupported signature algorithm OID: {value}")
             };
         }

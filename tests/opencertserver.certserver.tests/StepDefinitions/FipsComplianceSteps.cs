@@ -57,6 +57,56 @@ public sealed class FipsComplianceSteps
         _profileSet = new CaProfileSet("rsa-pss-defaults", [.. _profiles]);
     }
 
+    [Given("a native post-quantum CA profile using {string}")]
+    public void GivenNativePostQuantumProfile(string algorithm)
+    {
+        Assert.SkipUnless(CaKeyOperations.IsPostQuantumSupported(algorithm),
+            $"The native cryptographic provider does not support {algorithm}.");
+
+        var key = algorithm.GeneratePostQuantumKey();
+        try
+        {
+            var request = new X500DistinguishedName("CN=pq-ca").CreateCertificateRequest(key);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(
+                X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+            var certificate = request.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddYears(1));
+            _profiles.Add(new CaProfile
+            {
+                Name = "pq",
+                PrivateKey = key,
+                CertificateChain = [certificate],
+                CertificateValidity = TimeSpan.FromDays(90)
+            });
+            _profileSet = new CaProfileSet("pq", [.. _profiles]);
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
+        }
+    }
+
+    [Given("a CA profile with synthetic post-quantum public key and signature OID {string} without parameters")]
+    public void GivenSyntheticPostQuantumProfile(string oid) =>
+        AddSyntheticProfile(oid, oid, false, false);
+
+    [Given("^a CA profile with synthetic post-quantum (public key|signature) algorithm parameters$")]
+    public void GivenSyntheticPostQuantumParameters(string field) =>
+        AddSyntheticProfile("2.16.840.1.101.3.4.3.17", "2.16.840.1.101.3.4.3.17",
+            field == "public key", field == "signature");
+
+    [Given("a CA profile with synthetic post-quantum inner signature parameters only")]
+    public void GivenSyntheticInnerSignatureParameters() =>
+        AddSyntheticProfile("2.16.840.1.101.3.4.3.17", "2.16.840.1.101.3.4.3.17",
+            false, false, innerSignatureParameters: true);
+
+    [Given("^a CA profile with synthetic (public key|signature) OID \"([^\"]+)\"$")]
+    public void GivenSyntheticUnsupportedOid(string field, string oid) =>
+        AddSyntheticProfile(field == "public key" ? oid : null, field == "signature" ? oid : null, false, false);
+
     [When("the CA configuration is loaded")]
     public void WhenTheCaConfigurationIsLoaded()
     {
@@ -102,6 +152,18 @@ public sealed class FipsComplianceSteps
         _error = Record.Exception(() =>
             activeProfile.RollOver(replacement.CertificateChain[0], replacement.PrivateKey));
 
+        Assert.Equal(originalThumbprint, activeProfile.CertificateChain[0].Thumbprint);
+    }
+
+    [When("the post-quantum CA profile is rolled over to a non-FIPS certificate")]
+    public void WhenThePostQuantumProfileIsRolledOverToANonFipsCertificate()
+    {
+        Assert.NotNull(_configuration);
+        var activeProfile = Assert.Single(_profiles, profile => profile.Name == "pq");
+        var originalThumbprint = activeProfile.CertificateChain[0].Thumbprint;
+        using var replacement = CreateRsaProfile("replacement", 2048, HashAlgorithmName.SHA256);
+        _error = Record.Exception(() =>
+            activeProfile.RollOver(replacement.CertificateChain[0], replacement.PrivateKey));
         Assert.Equal(originalThumbprint, activeProfile.CertificateChain[0].Thumbprint);
     }
 
@@ -166,6 +228,96 @@ public sealed class FipsComplianceSteps
             key.Dispose();
             throw;
         }
+    }
+
+    private void AddSyntheticProfile(
+        string? publicKeyOid, string? signatureOid, bool publicParameters, bool signatureParameters,
+        bool innerSignatureParameters = false)
+    {
+        var key = RSA.Create(3072);
+        try
+        {
+            var request = new CertificateRequest("CN=synthetic", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            using var original = request.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddYears(1));
+            var certificate = RewriteAlgorithms(
+                original, publicKeyOid, signatureOid, publicParameters, signatureParameters, innerSignatureParameters);
+            _profiles.Add(new CaProfile
+            {
+                Name = "synthetic",
+                PrivateKey = key,
+                CertificateChain = [certificate],
+                CertificateValidity = TimeSpan.FromDays(90)
+            });
+            _profileSet = new CaProfileSet("synthetic", [.. _profiles]);
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
+        }
+    }
+
+    // These intentionally unsigned fixtures isolate policy parsing, independently of native provider support.
+    private static X509Certificate2 RewriteAlgorithms(
+        X509Certificate2 certificate, string? publicKeyOid, string? signatureOid, bool publicParameters,
+        bool signatureParameters, bool innerSignatureParameters)
+    {
+        var outer = new AsnReader(certificate.RawData, AsnEncodingRules.DER).ReadSequence();
+        var tbs = outer.ReadSequence();
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        writer.PushSequence();
+        writer.PushSequence();
+        if (tbs.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0)))
+        {
+            writer.WriteEncodedValue(tbs.ReadEncodedValue().Span);
+        }
+
+        writer.WriteEncodedValue(tbs.ReadEncodedValue().Span); // serial
+        WriteAlgorithm(writer, tbs.ReadEncodedValue(), signatureOid, signatureParameters || innerSignatureParameters);
+        for (var i = 0; i < 3; i++)
+        {
+            writer.WriteEncodedValue(tbs.ReadEncodedValue().Span); // issuer, validity, subject
+        }
+
+        var spki = tbs.ReadSequence();
+        writer.PushSequence();
+        WriteAlgorithm(writer, spki.ReadEncodedValue(), publicKeyOid, publicParameters);
+        while (spki.HasData)
+        {
+            writer.WriteEncodedValue(spki.ReadEncodedValue().Span);
+        }
+
+        writer.PopSequence();
+        while (tbs.HasData)
+        {
+            writer.WriteEncodedValue(tbs.ReadEncodedValue().Span);
+        }
+
+        writer.PopSequence();
+        WriteAlgorithm(writer, outer.ReadEncodedValue(), signatureOid, signatureParameters);
+        writer.WriteEncodedValue(outer.ReadEncodedValue().Span);
+        writer.PopSequence();
+        return X509CertificateLoader.LoadCertificate(writer.Encode());
+    }
+
+    private static void WriteAlgorithm(AsnWriter writer, ReadOnlyMemory<byte> original, string? oid, bool parameters)
+    {
+        if (oid is null)
+        {
+            writer.WriteEncodedValue(original.Span);
+            return;
+        }
+
+        writer.PushSequence();
+        writer.WriteObjectIdentifier(oid);
+        if (parameters)
+        {
+            writer.WriteNull();
+        }
+
+        writer.PopSequence();
     }
 
     private static CaProfile CreateRsaPssProfile(string name, bool includeHash, bool includeMaskHash)

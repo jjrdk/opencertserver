@@ -37,7 +37,10 @@ Key lifetimes and cryptographic parameters follow current best practices.
 
 Operators may enable the FIPS-oriented CA profile checks with `Fips__Enabled=true`. Whenever a
 CA configuration is loaded, it validates all configured profiles and rejects non-compliant key
-sizes, elliptic curves, or certificate signature hashes. RSA-PSS checks include both the message
+sizes, elliptic curves, or certificate signature algorithms. Pure ML-DSA-44/65/87 and all twelve
+pure SLH-DSA SHA2/SHAKE parameter sets are accepted when available from the native provider;
+their certificate public-key and signature algorithm parameters must be absent. Prehash,
+composite, KEM, and unsupported algorithms are rejected. RSA-PSS checks include both the message
 digest and MGF1 digest, with omitted parameters treated according to their SHA-1 defaults. New
 profiles can only enter the current profile set through a configuration reload, which applies the
 same checks, and live CA rollovers are validated before they are committed. The check is not a

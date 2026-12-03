@@ -11,6 +11,8 @@ using OpenCertServer.Ca.Utils.Ca;
 using Utils.Ocsp;
 using Utils.X509;
 
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
+
 public static class OcspHandler
 {
     public static async Task Handle(HttpContext context)
@@ -262,7 +264,7 @@ public static class OcspHandler
 
     private static (byte[] Signature, AlgorithmIdentifier Algorithm) SignResponseData(
         ResponseData responseData,
-        AsymmetricAlgorithm signingKey)
+        IDisposable signingKey)
     {
         var dataWriter = new AsnWriter(AsnEncodingRules.DER);
         responseData.Encode(dataWriter);
@@ -276,6 +278,12 @@ public static class OcspHandler
             ECDsa ecdsa => (
                 ecdsa.SignData(dataToSign, HashAlgorithmName.SHA256),
                 new AlgorithmIdentifier(Oids.ECDsaWithSha256.InitializeOid(Oids.ECDsaWithSha256FriendlyName))),
+            MLDsa mlDsa => (
+                mlDsa.SignData(dataToSign),
+                new AlgorithmIdentifier(Oids.GetPostQuantumSignatureOid(mlDsa.Algorithm.Name))),
+            SlhDsa slhDsa => (
+                slhDsa.SignData(dataToSign),
+                new AlgorithmIdentifier(Oids.GetPostQuantumSignatureOid(slhDsa.Algorithm.Name))),
             _ => throw new InvalidOperationException("Unsupported signing key type")
         };
     }
