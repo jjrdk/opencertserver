@@ -17,6 +17,7 @@ public sealed class CaProfileTrustConfigurationSteps
     private readonly List<X509Certificate2> _certificates = [];
     private readonly RSA _key = RSA.Create();
     private CaProfile? _profile;
+    private CaProfileSet? _profiles;
     private Exception? _error;
     private string _invalidTrustFile = "";
     private string _chainPath = "";
@@ -57,6 +58,27 @@ public sealed class CaProfileTrustConfigurationSteps
         _profile = await LoadProfile(configuration).ConfigureAwait(false);
     }
 
+    [When("a classical CA profile is loaded from JSON configuration")]
+    public async Task WhenAClassicalProfileIsLoadedFromJson()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["rsa:Pem"] = _chainPath,
+            ["rsa:KeyPem"] = _keyPath,
+            ["rsa:AllowPublicEnrollment"] = "true"
+        }).Build();
+        _profiles = await Program.CreateConfiguredProfiles([], configuration).ConfigureAwait(false);
+    }
+
+    [Then("the profile retains its public enrollment setting and certificate chain")]
+    public void ThenClassicalProfileSettingsAreRetained()
+    {
+        Assert.NotNull(_profiles);
+        var profile = Assert.Single(_profiles.Profiles);
+        Assert.True(profile.AllowPublicEnrollment);
+        Assert.Equal(2, profile.CertificateChain.Count);
+    }
+
     [Then("the profile contains its issuing chain and separate external client trust")]
     public void ThenProfileTrustIsSeparate()
     {
@@ -74,11 +96,11 @@ public sealed class CaProfileTrustConfigurationSteps
         Assert.NotNull(_profile);
         using var profiles = new CaProfileSet("rsa", _profile);
         using var services = new ServiceCollection().AddLogging().AddInMemoryCertificateStore()
-            .AddCertificateAuthority(new CaConfiguration(profiles, [], [], [])).BuildServiceProvider();
+            .AddCertificateAuthority(new StaticCaConfiguration(profiles, [], [], [])).BuildServiceProvider();
         var ca = services.GetRequiredService<ICertificateAuthority>();
         var published = await ca.GetPublishedCertificates("rsa").ConfigureAwait(false);
         Assert.Equal(3, published.Count);
-        Assert.Equal(new[] { "CN=Issuing Intermediate", "CN=Issuing Root", "CN=Publication Supplement" },
+        Assert.Equal(["CN=Issuing Intermediate", "CN=Issuing Root", "CN=Publication Supplement"],
             published.Select(certificate => certificate.Subject));
 
         using var key = RSA.Create();
@@ -166,8 +188,10 @@ public sealed class CaProfileTrustConfigurationSteps
         Assert.Single(_profile.CertificateChain);
         Assert.Single(_profile.PublishedCertificateChain);
         Assert.Equal(trustedCertificates,
-            _profile.TrustAnchors.Concat(_profile.AdditionalChainCertificates)
-                .Select(certificate => certificate.RawData).ToArray());
+        [
+            .. _profile.TrustAnchors.Concat(_profile.AdditionalChainCertificates)
+                .Select(certificate => certificate.RawData)
+        ]);
     }
 
     private Task<CaProfile> LoadProfile(IConfiguration configuration) =>
@@ -201,6 +225,7 @@ public sealed class CaProfileTrustConfigurationSteps
     [AfterScenario("profile-trust-config")]
     public void Cleanup()
     {
+        _profiles?.Dispose();
         _profile?.Dispose();
         _key.Dispose();
         foreach (var certificate in _certificates)

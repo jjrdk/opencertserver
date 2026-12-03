@@ -25,7 +25,7 @@ public static class OcspHandler
 
         if (HttpMethods.IsPost(context.Request.Method))
         {
-            var config = context.RequestServices.GetRequiredService<CaConfiguration>();
+            var config = context.RequestServices.GetRequiredService<StaticCaConfiguration>();
             if (config.StrictOcspHttpBinding && !string.Equals(context.Request.ContentType, "application/ocsp-request",
                 StringComparison.OrdinalIgnoreCase))
             {
@@ -49,7 +49,7 @@ public static class OcspHandler
             return;
         }
 
-        var responseBytes = await ProcessRequestAsync(context, requestBytes, cancellationToken).ConfigureAwait(false);
+        var responseBytes = await ProcessRequest(context, requestBytes, cancellationToken).ConfigureAwait(false);
         var response = context.Response;
         response.ContentType = "application/ocsp-response";
         await response.Body.WriteAsync(responseBytes, cancellationToken).ConfigureAwait(false);
@@ -102,7 +102,7 @@ public static class OcspHandler
             return;
         }
 
-        var responseBytes = await ProcessRequestAsync(context, requestBytes, cancellationToken).ConfigureAwait(false);
+        var responseBytes = await ProcessRequest(context, requestBytes, cancellationToken).ConfigureAwait(false);
         var response = context.Response;
         response.ContentType = "application/ocsp-response";
         await response.Body.WriteAsync(responseBytes, cancellationToken).ConfigureAwait(false);
@@ -112,7 +112,7 @@ public static class OcspHandler
         CaInstruments.OcspDuration.Record(Stopwatch.GetElapsedTime(sw).TotalSeconds);
     }
 
-    private static async Task<byte[]> ProcessRequestAsync(
+    private static async Task<byte[]> ProcessRequest(
         HttpContext context,
         byte[] requestBytes,
         CancellationToken cancellationToken)

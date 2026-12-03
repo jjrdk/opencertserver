@@ -103,26 +103,14 @@ public static class RegistrationExtensions
         /// </param>
         /// <param name="relativeFilePath">Root directory for persisted files.</param>
         public IServiceCollection AddAcmeFileCertificatePersistence(
-            string password,
-            string relativeFilePath = "OpenCertServerAcmeCertificate")
-        {
-            return services.AddAcmeCertificatePersistence(
-                new FileCertificatePersistenceStrategy(relativeFilePath, password));
-        }
-
-        /// <summary>
-        /// Registers the file-backed certificate persistence strategy, deriving the encryption
-        /// password from <see cref="AcmeOptions.AccountPassword"/>. Throws at service resolution
-        /// time if <c>AccountPassword</c> is null or empty.
-        /// </summary>
-        /// <param name="relativeFilePath">Root directory for persisted files.</param>
-        public IServiceCollection AddAcmeFileCertificatePersistence(
+            string? password = null,
             string relativeFilePath = "OpenCertServerAcmeCertificate")
         {
             return services.AddAcmeCertificatePersistence(sp =>
             {
                 var options = sp.GetRequiredService<AcmeOptions>();
-                if (string.IsNullOrEmpty(options.AccountPassword))
+                var passwordToUse = password ?? options.AccountPassword;
+                if (string.IsNullOrEmpty(passwordToUse))
                 {
                     throw new InvalidOperationException(
                         "AddAcmeFileCertificatePersistence requires a non-empty AccountPassword to protect " +
@@ -130,7 +118,7 @@ public static class RegistrationExtensions
                         "AddAcmeInMemoryCertificatesPersistence for testing.");
                 }
 
-                return new FileCertificatePersistenceStrategy(relativeFilePath, options.AccountPassword);
+                return new FileCertificatePersistenceStrategy(relativeFilePath, passwordToUse);
             });
         }
 

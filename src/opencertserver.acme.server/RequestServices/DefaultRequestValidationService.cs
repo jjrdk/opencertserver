@@ -60,7 +60,7 @@ public sealed class DefaultRequestValidationService : IRequestValidationService
         _logger = logger;
     }
 
-    public async Task ValidateRequestAsync(JwsPayload request, AcmeHeader header,
+    public async Task ValidateRequest(JwsPayload request, AcmeHeader header,
         string requestUrl, string? requestContentType, string? endpointName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

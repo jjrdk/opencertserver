@@ -147,7 +147,8 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
                     fileMode: Unix.FileMode644)
                 .WithPortBinding(13133, true)
                 .WithWaitStrategy(Wait.ForUnixContainer()
-                    .UntilHttpRequestIsSucceeded(r => r.ForPort(13133).ForPath("/")))
+                    .UntilHttpRequestIsSucceeded(r => r.ForPort(13133).ForPath("/")
+                        .UsingHttpMessageHandler(new IqReadinessHandler(new HttpClientHandler()))))
                 .Build());
             await TelemetryCollector.StartAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -166,7 +167,8 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
             .WithCommand("python", "/app/dns_server.py")
             .WithPortBinding(DnsApiPort, true)
             .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilHttpRequestIsSucceeded(r => r.ForPort(DnsApiPort).ForPath("/health")))
+                .UntilHttpRequestIsSucceeded(r => r.ForPort(DnsApiPort).ForPath("/health")
+                    .UsingHttpMessageHandler(new IqReadinessHandler(new HttpClientHandler()))))
             .Build());
         await _dns.StartAsync(cancellationToken).ConfigureAwait(false);
 
@@ -328,7 +330,6 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
         }
 
         await _network.DisposeAsync().ConfigureAwait(false);
-
         Tls.Dispose();
     }
 
@@ -353,6 +354,9 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
             .WithEnvironment("Kestrel__Certificates__Default__Path", "/certs/tls.crt")
             .WithEnvironment("Kestrel__Certificates__Default__KeyPath", "/certs/tls.key")
             .WithEnvironment("AllowedHosts", $"localhost;127.0.0.1;[::1];{ServerAlias};{TosServerAlias}")
+            // These interoperability scenarios deliberately exercise ephemeral keys and TLS 1.2.
+            .WithEnvironment("Appliance__Hardened", "false")
+            .WithEnvironment("AcmeServer__ExternalAccountRequired", "false")
             // Resolve through the container's resolver (Docker DNS -> the test DNS server), not public DoH.
             .WithEnvironment("AcmeServer__DnsEndpoint", "System")
             .WithEnvironment("AcmeServer__DisableCaaChecks", _disableCaaChecks ? "true" : "false")
@@ -373,7 +377,7 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
                     .ForPort(ServerPort)
                     .ForPath("/health")
                     .UsingTls()
-                    .UsingHttpMessageHandler(Tls.CreateTrustingHandler())));
+                    .UsingHttpMessageHandler(new IqReadinessHandler(Tls.CreateTrustingHandler()))));
         if (_enableHttp)
         {
             builder = builder
@@ -437,7 +441,7 @@ internal sealed class IqAcmeEnvironment : IAsyncDisposable
     private void StaticIp(CreateContainerParameters parameters, string ip)
     {
         parameters.NetworkingConfig ??= new NetworkingConfig();
-        if (!parameters.NetworkingConfig.EndpointsConfig.TryGetValue(_network.Name, out var endpoint))
+        if (!parameters.NetworkingConfig.EndpointsConfig!.TryGetValue(_network.Name, out var endpoint))
         {
             endpoint = new EndpointSettings();
             parameters.NetworkingConfig.EndpointsConfig[_network.Name] = endpoint;

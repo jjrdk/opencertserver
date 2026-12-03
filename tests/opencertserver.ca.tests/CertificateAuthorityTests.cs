@@ -58,7 +58,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         );
         var store = new InMemoryCertificateStore();
         _authority = new CertificateAuthority(
-            new CaConfiguration(
+            new StaticCaConfiguration(
                 caProfileSet,
                 ["test"],
                 [],
@@ -67,6 +67,7 @@ public sealed class CertificateAuthorityTests : IDisposable
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
             new NullLogger<CertificateAuthority>(),
+            null,
             new CaExtensionValidation(caProfileSet, NullLogger<CaExtensionValidation>.Instance),
             new DistinguishedNameValidation(NullLogger<DistinguishedNameValidation>.Instance),
             new OwnCertificateValidation(caProfileSet, store, NullLogger<OwnCertificateValidation>.Instance),
@@ -91,7 +92,7 @@ public sealed class CertificateAuthorityTests : IDisposable
 
         static IEnumerable<string> GetParts(X500DistinguishedName name)
         {
-            return name.Name.Split(',').Select(x => x.Trim()).OrderBy(x => x);
+            return name.Name.Split(',').Select(x => x.Trim()).OrderBy(x => x, StringComparer.Ordinal);
         }
     }
 
@@ -101,7 +102,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         var instruments = new HashSet<string>(StringComparer.Ordinal);
         var metricTags = new List<KeyValuePair<string, string?>>();
         var activities = new List<Activity>();
-        using var meterListener = new MeterListener
+        var meterListener = new MeterListener
         {
             InstrumentPublished = (instrument, listener) =>
             {
@@ -111,6 +112,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                 }
             }
         };
+        using var _ = meterListener;
         meterListener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
         {
             instruments.Add(instrument.Name);
@@ -132,7 +134,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         using var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == "opencertserver.ca.core",
-            Sample = static (ref ActivityCreationOptions<ActivityContext> _) =>
+            Sample = static (ref _) =>
                 ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activities.Add
         };
@@ -170,10 +172,11 @@ public sealed class CertificateAuthorityTests : IDisposable
         Assert.Equal(
             string.Join("",
                 req.SubjectName.Format(true).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-                    .OrderBy(x => x)),
+                    .OrderBy(x => x, StringComparer.Ordinal)),
             string.Join("",
                 cert!.Certificate.SubjectName.Format(true)
-                    .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).OrderBy(x => x)));
+                    .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+                    .OrderBy(x => x, StringComparer.Ordinal)));
     }
 
     [Fact]
@@ -310,15 +313,18 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            req,
-            profile: null,
-            requestor: new ClaimsIdentity([
-                new Claim(ClaimTypes.Name, "alice@example.com")
-            ], "test"),
-            cancellationToken: TestContext.Current.CancellationToken);
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
+                req,
+                originalRequest: new CertificateRequestSnapshot(req),
+                profile: null,
+                requestor: new ClaimsIdentity([
+                    new Claim(ClaimTypes.Name, "alice@example.com")
+                ], "test")),
+            TestContext.Current.CancellationToken);
 
-        Assert.NotNull(result);
-        Assert.Contains("www.example.com", result!, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.IsError);
+        Assert.Contains("www.example.com", result.Reason!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -329,7 +335,8 @@ public sealed class CertificateAuthorityTests : IDisposable
         // surfaced as a generic CSR parse failure rather than being validated.
         // The CN is the identity's name as well: every name the request asserts is bound.
         using var rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=alice@example.com", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        var req = new CertificateRequest("CN=alice@example.com", rsa, HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pss);
         var sanBuilder = new SubjectAlternativeNameBuilder();
         sanBuilder.AddUserPrincipalName("alice@example.com");
         req.CertificateExtensions.Add(sanBuilder.Build());
@@ -339,14 +346,17 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            req,
-            profile: null,
-            requestor: new ClaimsIdentity([
-                new Claim(ClaimTypes.Name, "alice@example.com")
-            ], "test"),
-            cancellationToken: TestContext.Current.CancellationToken);
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
+                req,
+                originalRequest: new CertificateRequestSnapshot(req),
+                profile: null,
+                requestor: new ClaimsIdentity([
+                    new Claim(ClaimTypes.Name, "alice@example.com")
+                ], "test")),
+            TestContext.Current.CancellationToken);
 
-        Assert.Null(result);
+        Assert.False(result.IsError);
     }
 
     [Fact]
@@ -363,15 +373,18 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            req,
-            profile: null,
-            requestor: new ClaimsIdentity([
-                new Claim(ClaimTypes.Name, "alice@example.com")
-            ], "test"),
-            cancellationToken: TestContext.Current.CancellationToken);
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
+                req,
+                originalRequest: new CertificateRequestSnapshot(req),
+                profile: null,
+                requestor: new ClaimsIdentity([
+                    new Claim(ClaimTypes.Name, "alice@example.com")
+                ], "test")),
+            TestContext.Current.CancellationToken);
 
-        Assert.NotNull(result);
-        Assert.Contains("bob@example.com", result!, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.IsError);
+        Assert.Contains("bob@example.com", result.Reason!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -382,7 +395,8 @@ public sealed class CertificateAuthorityTests : IDisposable
         // certificate as that address, whatever the UPN next to it says - so every name the
         // request asserts has to be the requestor's, not just one of them.
         using var rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=alice@example.com", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        var req = new CertificateRequest("CN=alice@example.com", rsa, HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pss);
         var sanBuilder = new SubjectAlternativeNameBuilder();
         sanBuilder.AddEmailAddress("no-reply@other-domain.example");
         sanBuilder.AddUserPrincipalName("alice@example.com");
@@ -393,15 +407,18 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            req,
-            profile: null,
-            requestor: new ClaimsIdentity([
-                new Claim(ClaimTypes.Name, "alice@example.com")
-            ], "test"),
-            cancellationToken: TestContext.Current.CancellationToken);
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
+                req,
+                originalRequest: new CertificateRequestSnapshot(req),
+                profile: null,
+                requestor: new ClaimsIdentity([
+                    new Claim(ClaimTypes.Name, "alice@example.com")
+                ], "test")),
+            TestContext.Current.CancellationToken);
 
-        Assert.NotNull(result);
-        Assert.Contains("no-reply@other-domain.example", result!, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.IsError);
+        Assert.Contains("no-reply@other-domain.example", result.Reason!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -420,12 +437,15 @@ public sealed class CertificateAuthorityTests : IDisposable
             new AuthenticatedSubjectRequestValueConverter());
 
         var result = await validator.Validate(
-            req,
-            profile: null,
-            requestor: new ClaimsIdentity([], "test"),
-            cancellationToken: TestContext.Current.CancellationToken);
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
+                req,
+                originalRequest: new CertificateRequestSnapshot(req),
+                profile: null,
+                requestor: new ClaimsIdentity([], "test")),
+            TestContext.Current.CancellationToken);
 
-        Assert.Null(result);
+        Assert.False(result.IsError);
     }
 
     [Fact]
@@ -453,7 +473,7 @@ public sealed class CertificateAuthorityTests : IDisposable
         var issuerCert = issuerReq.CreateSelfSigned(DateTimeOffset.UtcNow.Date, DateTimeOffset.UtcNow.Date.AddYears(5));
 
         using var authority = new CertificateAuthority(
-            new CaConfiguration(
+            new StaticCaConfiguration(
                 new CaProfileSet(
                     "rsa",
                     new CaProfile
@@ -463,7 +483,7 @@ public sealed class CertificateAuthorityTests : IDisposable
                         CertificateChain = [X509Certificate2.CreateFromPem(issuerCert.ExportCertificatePem())],
                         CertificateValidity = TimeSpan.FromDays(90),
                         // Allow basicConstraints and keyUsage to enable CA issuance
-                        AllowedCsrExtensions = ["2.5.29.17", "2.5.29.37", "2.5.29.19", "2.5.29.15"]
+                        AllowedCsrExtensions = [Oids.SubjectAltName, Oids.EnhancedKeyUsage, Oids.BasicConstraints2, Oids.KeyUsage]
                     }),
                 [],
                 [],
@@ -604,12 +624,16 @@ public sealed class CertificateAuthorityTests : IDisposable
         var nextRequest = CreateCertificateRequest(nextKey);
 
         var error = await validator.Validate(
-            nextRequest,
-            "rsa",
-            reenrollingFrom: previous,
-            cancellationToken: TestContext.Current.CancellationToken);
+            new PreIssuingContext(
+                new ReadOnlyMemory<byte>([]),
+                request: nextRequest,
+                originalRequest: new CertificateRequestSnapshot(nextRequest),
+                profile: "rsa",
+                reenrollingFrom: previous,
+                requestor: null),
+            TestContext.Current.CancellationToken);
 
-        Assert.Null(error);
+        Assert.False(error.IsError);
     }
 
     [Fact]
@@ -688,7 +712,8 @@ public sealed class CertificateAuthorityTests : IDisposable
             DateTimeOffset.UtcNow.Date.AddYears(1));
         using var leafKey = RSA.Create(2048);
         var leafReq = CreateCertificateRequest(leafKey);
-        leafReq.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(lookAlike, true, false));
+        leafReq.CertificateExtensions.Add(
+            X509AuthorityKeyIdentifierExtension.CreateFromCertificate(lookAlike, true, false));
         using var previous = leafReq.Create(
             lookAlike,
             DateTimeOffset.UtcNow.Date.AddDays(-1),
@@ -740,11 +765,12 @@ public sealed class CertificateAuthorityTests : IDisposable
             });
         var store = new InMemoryCertificateStore();
         var authority = new CertificateAuthority(
-            new CaConfiguration(caProfileSet, [], [], []),
+            new StaticCaConfiguration(caProfileSet, [], [], []),
             store,
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
             new NullLogger<CertificateAuthority>(),
+            null,
             new OwnCertificateValidation(caProfileSet, store, NullLogger<OwnCertificateValidation>.Instance));
         return (authority, issuer);
     }
@@ -773,11 +799,12 @@ public sealed class CertificateAuthorityTests : IDisposable
         // The same validators RegisterCaDependencies registers.
         var store = new InMemoryCertificateStore();
         return new CertificateAuthority(
-            new CaConfiguration(caProfileSet, [], [], []),
+            new StaticCaConfiguration(caProfileSet, [], [], []),
             store,
             new ValidateAll(),
             new RandomNumberCertificateIdGenerator(),
             new NullLogger<CertificateAuthority>(),
+            null,
             new CaExtensionValidation(caProfileSet, NullLogger<CaExtensionValidation>.Instance),
             new DistinguishedNameValidation(NullLogger<DistinguishedNameValidation>.Instance),
             new OwnCertificateValidation(caProfileSet, store, NullLogger<OwnCertificateValidation>.Instance),

@@ -182,7 +182,7 @@ public sealed class ScepServer : IDisposable
                     services.AddAuthorization();
                     services.AddSingleton<TimeProvider>(_time);
                     services = services.AddInMemoryCertificateStore()
-                        .AddCertificateAuthority(new CaConfiguration(
+                        .AddCertificateAuthority(new StaticCaConfiguration(
                             new CaProfileSet(
                                 "rsa",
                                 new CaProfile
@@ -234,6 +234,7 @@ public sealed class ScepServer : IDisposable
                     .UseAuthorization()
                     .UseEndpoints(e => e.MapScepServer())))
             .Build();
+        await storage.SeedProfilesAsync(_host.Services, CancellationToken.None).ConfigureAwait(false);
         await _host.StartAsync().ConfigureAwait(false);
         _client = new ScepTestClient(_host.GetTestClient());
     }
@@ -506,7 +507,10 @@ public sealed class ScepServer : IDisposable
     public async Task GivenRevoked()
     {
         var ca = _host.Services.GetRequiredService<ICertificateAuthority>();
-        Assert.True(await ca.RevokeCertificate(_held!.GetSerialNumberString(), X509RevocationReason.KeyCompromise)
+        var store = _host.Services.GetRequiredService<IStoreCertificates>();
+        var issuingProfile = await store.GetIssuingProfile(_held!.Thumbprint, TestContext.Current.CancellationToken);
+        Assert.NotNull(issuingProfile);
+        Assert.True(await ca.RevokeCertificate(_held.GetSerialNumberString(), issuingProfile, X509RevocationReason.KeyCompromise)
             .ConfigureAwait(false));
     }
 
@@ -579,6 +583,14 @@ public sealed class ScepServer : IDisposable
             _clientSigner, _ra, Convert.ToHexString(RandomNumberGenerator.GetBytes(8)), RandomNumberGenerator.GetBytes(16))
             .ConfigureAwait(false);
         await ReadCertRep().ConfigureAwait(false);
+    }
+
+    [Given("the sender nonce is {string}")]
+    public void GivenSenderNonce(string hex)
+    {
+        var nonce = Convert.FromHexString(hex);
+        Assert.Equal(_senderNonce.Length, nonce.Length);
+        nonce.CopyTo(_senderNonce, 0);
     }
 
     [When("a client sends a request whose senderNonce is encoded as an INTEGER")]

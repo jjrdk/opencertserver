@@ -33,3 +33,8 @@ Feature: CA profile trust configuration
         Given PEM files for an issuing chain and external client trust
         When a CA profile is loaded with "scalar" trust settings
         Then its explicit client trust survives CA rollover and closing the publication window
+
+    Scenario: JSON-configured CA profiles preserve public enrollment settings
+        Given PEM files for an issuing chain and external client trust
+        When a classical CA profile is loaded from JSON configuration
+        Then the profile retains its public enrollment setting and certificate chain

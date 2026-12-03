@@ -2,6 +2,7 @@ namespace OpenCertServer.Scep.Tests;
 
 using System.Formats.Asn1;
 using System.Net.Http;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -112,7 +113,7 @@ public sealed class ScepTestClient(HttpClient http, string path = "/scep")
     private static AsnEncodedData Integer(string oid, byte[] value)
     {
         var writer = new AsnWriter(AsnEncodingRules.DER);
-        writer.WriteIntegerUnsigned(value);
+        writer.WriteInteger(new BigInteger(value, isUnsigned: true, isBigEndian: true));
         return new AsnEncodedData(new System.Security.Cryptography.Oid(oid), writer.Encode());
     }
 

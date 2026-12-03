@@ -48,16 +48,16 @@ internal static class EstRequestBody
             {
                 switch (extension.Oid?.Value)
                 {
-                    case "2.5.29.15":
+                    case Oids.KeyUsage:
                         _ = new X509KeyUsageExtension(extension, extension.Critical).KeyUsages;
                         break;
-                    case "2.5.29.37":
+                    case Oids.EnhancedKeyUsage:
                         _ = new X509EnhancedKeyUsageExtension(extension, extension.Critical).EnhancedKeyUsages;
                         break;
-                    case "2.5.29.19":
+                    case Oids.BasicConstraints:
                         _ = new X509BasicConstraintsExtension(extension, extension.Critical).CertificateAuthority;
                         break;
-                    case "2.5.29.17":
+                    case Oids.SubjectAltName:
                         var reader = new AsnReader(extension.RawData, AsnEncodingRules.DER);
                         var names = reader.ReadSequence();
                         reader.ThrowIfNotEmpty();

@@ -28,7 +28,6 @@ public sealed class CliPublishTask : FrostingTask<BuildContext>
                 Configuration = context.BuildConfiguration,
                 OutputDirectory = $"./artifacts/publish/cli/{runtime}/",
                 EnableCompressionInSingleFile = true,
-                IncludeAllContentForSelfExtract = true,
                 IncludeNativeLibrariesForSelfExtract = true,
                 NoLogo = true,
                 PublishReadyToRun = true,
