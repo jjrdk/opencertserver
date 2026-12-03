@@ -7,6 +7,8 @@ using OpenCertServer.Ca.Utils;
 using OpenCertServer.Ca.Utils.Ca;
 using OpenCertServer.Ca.Utils.Ocsp;
 
+#pragma warning disable SYSLIB5006 // Native .NET post-quantum APIs are experimental.
+
 namespace OpenCertServer.Ca;
 
 public sealed partial class OwnCertificateValidation : IValidateCertificateRequests
@@ -126,11 +128,26 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
         }
 
         var signatureAlgorithmOid = certificate.SignatureAlgorithm.Value;
+        if (signatureAlgorithmOid == null)
+        {
+            return false;
+        }
+
+        if (Oids.IsPostQuantumSignatureOid(signatureAlgorithmOid))
+        {
+            return HasValidPostQuantumSignature(
+                tbsCertificate,
+                signatureAlgorithm,
+                signatureAlgorithmOid,
+                signature,
+                issuer);
+        }
+
         if (signatureAlgorithmOid is not (
             Oids.RsaPss or Oids.RsaPkcs1Sha256 or Oids.RsaPkcs1Sha384 or Oids.RsaPkcs1Sha512
-         or "1.2.840.113549.1.1.5"
-         or Oids.ECDsaWithSha256 or "1.2.840.10045.4.3.3" or "1.2.840.10045.4.3.4"
-         or "1.2.840.10045.4.1"))
+         or Oids.RsaPkcs1Sha1
+         or Oids.ECDsaWithSha256 or Oids.ECDsaWithSha384 or Oids.ECDsaWithSha512
+         or Oids.ECDsaWithSha1))
         {
             return false;
         }
@@ -156,7 +173,7 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
                 {
                     Oids.RsaPss => RSASignaturePadding.Pss,
                     Oids.RsaPkcs1Sha256 or Oids.RsaPkcs1Sha384 or Oids.RsaPkcs1Sha512
-                     or "1.2.840.113549.1.1.5" => RSASignaturePadding.Pkcs1,
+                     or Oids.RsaPkcs1Sha1 => RSASignaturePadding.Pkcs1,
                     _ => null
                 };
                 return padding != null
@@ -168,8 +185,8 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
         {
             using (ecdsa)
             {
-                return signatureAlgorithmOid is Oids.ECDsaWithSha256 or "1.2.840.10045.4.3.3"
-                     or "1.2.840.10045.4.3.4" or "1.2.840.10045.4.1"
+                return signatureAlgorithmOid is Oids.ECDsaWithSha256 or Oids.ECDsaWithSha384 or Oids.ECDsaWithSha512
+                     or Oids.ECDsaWithSha1
                  && ecdsa.VerifyData(
                         tbsCertificate.Span,
                         signature,
@@ -179,6 +196,51 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
         }
 
         return false;
+    }
+
+    private static bool HasValidPostQuantumSignature(
+        ReadOnlyMemory<byte> tbsCertificate,
+        ReadOnlyMemory<byte> encodedSignatureAlgorithm,
+        string signatureAlgorithmOid,
+        ReadOnlyMemory<byte> signature,
+        X509Certificate2 issuer)
+    {
+        var algorithmReader = new AsnReader(encodedSignatureAlgorithm, AsnEncodingRules.DER);
+        var algorithm = algorithmReader.ReadSequence();
+        if (algorithm.ReadObjectIdentifier() != signatureAlgorithmOid || algorithm.HasData)
+        {
+            return false;
+        }
+
+        algorithm.ThrowIfNotEmpty();
+        algorithmReader.ThrowIfNotEmpty();
+
+        var issuerPublicKey = issuer.PublicKey;
+        if (issuerPublicKey.Oid.Value != signatureAlgorithmOid
+         || issuerPublicKey.EncodedParameters?.RawData is { Length: > 0 })
+        {
+            return false;
+        }
+
+        try
+        {
+            if (signatureAlgorithmOid is Oids.MLDsa44 or Oids.MLDsa65 or Oids.MLDsa87)
+            {
+                using var mlDsa = issuerPublicKey.GetMLDsaPublicKey();
+                return mlDsa != null
+                 && Oids.GetPostQuantumSignatureOid(mlDsa.Algorithm.Name).Value == signatureAlgorithmOid
+                 && mlDsa.VerifyData(tbsCertificate.Span, signature.Span);
+            }
+
+            using var slhDsa = issuerPublicKey.GetSlhDsaPublicKey();
+            return slhDsa != null
+             && Oids.GetPostQuantumSignatureOid(slhDsa.Algorithm.Name).Value == signatureAlgorithmOid
+             && slhDsa.VerifyData(tbsCertificate.Span, signature.Span);
+        }
+        catch (Exception exception) when (exception is CryptographicException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static HashAlgorithmName GetRsaPssHashAlgorithm(ReadOnlyMemory<byte> encodedAlgorithm)
@@ -254,7 +316,7 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
     private static HashAlgorithmName ReadMaskGenerationHashAlgorithm(AsnReader algorithm)
     {
         var maskGenerationAlgorithm = algorithm.ReadSequence();
-        if (maskGenerationAlgorithm.ReadObjectIdentifier() != "1.2.840.113549.1.1.8"
+        if (maskGenerationAlgorithm.ReadObjectIdentifier() != Oids.Mgf1
          || !maskGenerationAlgorithm.HasData)
         {
             throw new CryptographicException("Unsupported RSASSA-PSS mask generation algorithm.");
@@ -273,10 +335,10 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
         var algorithm = reader.ReadSequence();
         var hashAlgorithm = algorithm.ReadObjectIdentifier() switch
         {
-            "1.3.14.3.2.26" => HashAlgorithmName.SHA1,
-            "2.16.840.1.101.3.4.2.1" => HashAlgorithmName.SHA256,
-            "2.16.840.1.101.3.4.2.2" => HashAlgorithmName.SHA384,
-            "2.16.840.1.101.3.4.2.3" => HashAlgorithmName.SHA512,
+            Oids.Sha1 => HashAlgorithmName.SHA1,
+            Oids.Sha256 => HashAlgorithmName.SHA256,
+            Oids.Sha384 => HashAlgorithmName.SHA384,
+            Oids.Sha512 => HashAlgorithmName.SHA512,
             _ => throw new CryptographicException("Unsupported RSASSA-PSS hash algorithm.")
         };
         if (algorithm.HasData)
