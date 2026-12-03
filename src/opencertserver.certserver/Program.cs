@@ -334,7 +334,7 @@ internal static class Program
         // migrations are an out-of-band step (dotnet ef / the adapter's MigrateAsync) — never applied at
         // startup.
         var relationalEngine =
-            builder.Configuration["Appliance:Engine"]?.Trim()?.ToLowerInvariant();
+            builder.Configuration["Appliance:Engine"]?.Trim().ToLowerInvariant();
         switch (builder.Configuration["AcmeServer:Persistence"]?.ToLowerInvariant())
         {
             case null:
@@ -916,13 +916,13 @@ internal static class Program
         List<CaProfile> profiles = [];
         try
         {
-            if (GetArgumentValue(args, "--rsa") is not null)
+            if (IsClassicalProfileConfigured(args, configuration, "rsa", "--rsa"))
             {
                 profiles.Add(await CreateProfile(args, configuration, "rsa", "--rsa", "--rsa-key",
                     "--rsa-published", certificate => certificate.GetRSAPrivateKey()).ConfigureAwait(false));
             }
 
-            if (GetArgumentValue(args, "--ec") is not null)
+            if (IsClassicalProfileConfigured(args, configuration, "ecdsa", "--ec"))
             {
                 profiles.Add(await CreateProfile(args, configuration, "ecdsa", "--ec", "--ec-key",
                     "--ec-published", certificate => certificate.GetECDsaPrivateKey()).ConfigureAwait(false));
@@ -957,6 +957,14 @@ internal static class Program
         }
     }
 
+    private static bool IsClassicalProfileConfigured(
+        string[] args,
+        IConfiguration configuration,
+        string profileName,
+        string certArgument) =>
+        GetArgumentValue(args, certArgument) is not null
+        || !string.IsNullOrWhiteSpace(configuration[$"{profileName}:Pem"]);
+
     private static IDisposable GetPostQuantumPrivateKey(X509Certificate2 certificate, string family)
     {
         IDisposable? key = family switch
@@ -979,7 +987,8 @@ internal static class Program
         Func<X509Certificate2, IDisposable?> getPrivateKey,
         bool pkcs12 = false)
     {
-        var certificatePath = GetArgumentValue(args, certArgument) ?? configuration[$"{profileName}:Pfx"];
+        var certificatePath = GetArgumentValue(args, certArgument)
+            ?? configuration[pkcs12 ? $"{profileName}:Pfx" : $"{profileName}:Pem"];
         X509Certificate2Collection persistedCertificates = [];
         try
         {
@@ -1002,7 +1011,7 @@ internal static class Program
             using var certificate = pkcs12
                 ? persistedCertificates.Cast<X509Certificate2>().Single(c => c.HasPrivateKey)
                 : await CreateCert(args, configuration, profileName, certArgument, keyArgument)
-            .ConfigureAwait(false);
+                    .ConfigureAwait(false);
             var privateKey = getPrivateKey(certificate)
              ?? throw new InvalidOperationException(
                     $"The certificate configured for profile '{profileName}' does not expose a compatible private key.");
@@ -1034,6 +1043,10 @@ internal static class Program
                     CertificateValidity = TimeSpan.FromDays(90),
                     CrlNumber = BigInteger.Zero,
                     PrivateKey = privateKey,
+                    AllowPublicEnrollment =
+                        bool.TryParse(configuration[$"{profileName}:AllowPublicEnrollment"],
+                            out var allowPublicEnrollment)
+                        && allowPublicEnrollment,
                     CertificatePolicies = ReadList(configuration, $"{profileName}:CertificatePolicies") ?? [],
                     KeyUsage = ReadKeyUsage(configuration[$"{profileName}:KeyUsage"]),
                     ExtendedKeyUsages = ReadList(configuration, $"{profileName}:ExtendedKeyUsages"),
@@ -1055,32 +1068,6 @@ internal static class Program
                 persistedCertificate.Dispose();
             }
         }
-        // The active certificate's bundle path comes from the CLI cert argument when present, otherwise
-        // from the JSON '<profile>:Pem' path. Resolving it like CreateCert does means a purely JSON
-        // appliance configuration (no CLI args, as the container uses) no longer dereferences an
-        // absent array index.
-        var activeCertificatePath = GetArgumentValue(args, certArgument) ?? configuration[$"{profileName}:Pem"];
-
-        return new CaProfile
-        {
-            Name = profileName,
-            CertificateChain = await LoadCertificateBundle(
-                activeCertificatePath, activeCertificate).ConfigureAwait(false),
-            PublishedCertificateChain = await LoadCertificateBundle(publishedCertificatePath, activeCertificate)
-                .ConfigureAwait(false),
-            CertificateValidity = TimeSpan.FromDays(90),
-            CrlNumber = BigInteger.Zero,
-            PrivateKey = privateKey,
-            AllowPublicEnrollment =
-                bool.TryParse(configuration[$"{profileName}:AllowPublicEnrollment"], out var allowPublicEnrollment)
-                && allowPublicEnrollment,
-            CertificatePolicies = ReadList(configuration, $"{profileName}:CertificatePolicies") ?? [],
-            KeyUsage = ReadKeyUsage(configuration[$"{profileName}:KeyUsage"]),
-            ExtendedKeyUsages = ReadList(configuration, $"{profileName}:ExtendedKeyUsages"),
-            TrustAnchors = ReadProfileCaCertificates(configuration, $"{profileName}:TrustAnchors"),
-            AdditionalChainCertificates = ReadProfileCaCertificates(
-                configuration, $"{profileName}:AdditionalChainCertificates")
-        };
     }
 
     private static X509Certificate2Collection ReadProfileCaCertificates(IConfiguration configuration, string key)

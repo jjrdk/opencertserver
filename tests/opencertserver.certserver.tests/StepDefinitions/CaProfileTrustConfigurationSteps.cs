@@ -17,6 +17,7 @@ public sealed class CaProfileTrustConfigurationSteps
     private readonly List<X509Certificate2> _certificates = [];
     private readonly RSA _key = RSA.Create();
     private CaProfile? _profile;
+    private CaProfileSet? _profiles;
     private Exception? _error;
     private string _invalidTrustFile = "";
     private string _chainPath = "";
@@ -55,6 +56,27 @@ public sealed class CaProfileTrustConfigurationSteps
             ["rsa:PublishedPem"] = _publishedPath
         }).Build();
         _profile = await LoadProfile(configuration).ConfigureAwait(false);
+    }
+
+    [When("a classical CA profile is loaded from JSON configuration")]
+    public async Task WhenAClassicalProfileIsLoadedFromJson()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["rsa:Pem"] = _chainPath,
+            ["rsa:KeyPem"] = _keyPath,
+            ["rsa:AllowPublicEnrollment"] = "true"
+        }).Build();
+        _profiles = await Program.CreateConfiguredProfiles([], configuration).ConfigureAwait(false);
+    }
+
+    [Then("the profile retains its public enrollment setting and certificate chain")]
+    public void ThenClassicalProfileSettingsAreRetained()
+    {
+        Assert.NotNull(_profiles);
+        var profile = Assert.Single(_profiles.Profiles);
+        Assert.True(profile.AllowPublicEnrollment);
+        Assert.Equal(2, profile.CertificateChain.Count);
     }
 
     [Then("the profile contains its issuing chain and separate external client trust")]
@@ -203,6 +225,7 @@ public sealed class CaProfileTrustConfigurationSteps
     [AfterScenario("profile-trust-config")]
     public void Cleanup()
     {
+        _profiles?.Dispose();
         _profile?.Dispose();
         _key.Dispose();
         foreach (var certificate in _certificates)

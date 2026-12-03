@@ -20,7 +20,7 @@ using Xunit;
 public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : IDisposable
 {
     private CaProfile _profile = null!;
-    private CaConfiguration _configuration = null!;
+    private StaticCaConfiguration _configuration = null!;
     private CertificateAuthority? _authority;
     private IStoreCertificates _store = new InMemoryCertificateStore();
     private ServiceProvider? _storeServices;
@@ -65,7 +65,7 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         AssertNativeKey(issuer, _profile.PrivateKey);
         AssertNativeKey(subject, _subjectKey);
         _request = new X500DistinguishedName("CN=pq.example").CreateCertificateRequest(_subjectKey);
-        _configuration = new CaConfiguration(new CaProfileSet("interop", _profile), [], [], []);
+        _configuration = new StaticCaConfiguration(new CaProfileSet("interop", _profile), [], [], []);
         _authority = new CertificateAuthority(
             _configuration,
             _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
@@ -135,8 +135,10 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
     [When("an interoperability certificate is revoked")]
     public async Task WhenRevoked()
     {
-        Assert.True(await _authority!.RevokeCertificate(_issued[0].SerialNumber, X509RevocationReason.KeyCompromise));
-        _crl = await _authority.GetRevocationList();
+        var authority = _authority ?? throw new InvalidOperationException("The CA has not been configured.");
+        Assert.True(await authority.RevokeCertificate(
+            _issued[0].SerialNumber, "interop", X509RevocationReason.KeyCompromise));
+        _crl = await authority.GetRevocationList("interop");
     }
 
     [Then("the post-quantum CRL signature verifies and includes the revoked serial")]

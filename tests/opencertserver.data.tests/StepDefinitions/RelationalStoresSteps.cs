@@ -21,6 +21,7 @@ using OpenCertServer.Testing;
 using opencertserver.data.tests.Support;
 using Reqnroll;
 using Xunit;
+#pragma warning disable SYSLIB5006
 
 namespace opencertserver.data.tests.StepDefinitions;
 
@@ -451,10 +452,12 @@ public sealed class RelationalStoresSteps
         };
     }
 
-    private static byte[] SubjectPublicKeyInfo(AsymmetricAlgorithm key) => key switch
+    private static byte[] SubjectPublicKeyInfo(IDisposable key) => key switch
     {
         RSA rsa => rsa.ExportSubjectPublicKeyInfo(),
         ECDsa ecdsa => ecdsa.ExportSubjectPublicKeyInfo(),
+        MLDsa mldsa => mldsa.ExportSubjectPublicKeyInfo(),
+        SlhDsa slhdsa => slhdsa.ExportSubjectPublicKeyInfo(),
         _ => throw new NotSupportedException($"Unsupported key type '{key.GetType().Name}'.")
     };
 

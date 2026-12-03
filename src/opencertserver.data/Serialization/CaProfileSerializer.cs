@@ -1,3 +1,4 @@
+#pragma warning disable SYSLIB5006
 namespace OpenCertServer.Data.Serialization;
 
 using System.Globalization;
@@ -89,17 +90,21 @@ internal static class CaProfileSerializer
         return collection;
     }
 
-    private static (string Pem, string Type) ExportKey(AsymmetricAlgorithm key) => key switch
+    private static (string Pem, string Type) ExportKey(IDisposable key) => key switch
     {
         RSA rsa => (rsa.ExportPkcs8PrivateKeyPem(), nameof(RSA)),
         ECDsa ecdsa => (ecdsa.ExportECPrivateKeyPem(), nameof(ECDsa)),
+        MLDsa mldsa => (mldsa.ExportPkcs8PrivateKeyPem(), nameof(MLDsa)),
+        SlhDsa slhdsa => (slhdsa.ExportPkcs8PrivateKeyPem(), nameof(SlhDsa)),
         _ => throw new NotSupportedException($"Unsupported key type '{key.GetType().Name}'.")
     };
 
-    private static AsymmetricAlgorithm ImportKey(string pem, string type) => type switch
+    private static IDisposable ImportKey(string pem, string type) => type switch
     {
         nameof(RSA) => ImportRsa(pem),
         nameof(ECDsa) => ImportEcdsa(pem),
+        nameof(MLDsa) => ImportMlDsa(pem),
+        nameof(SlhDsa) => ImportSlhDsa(pem),
         _ => throw new NotSupportedException($"Unknown key type '{type}'.")
     };
 
@@ -114,6 +119,18 @@ internal static class CaProfileSerializer
     {
         var key = ECDsa.Create();
         key.ImportFromPem(pem);
+        return key;
+    }
+
+    private static MLDsa ImportMlDsa(string pem)
+    {
+        var key = MLDsa.ImportFromPem(pem);
+        return key;
+    }
+
+    private static SlhDsa ImportSlhDsa(string pem)
+    {
+        var key = SlhDsa.ImportFromPem(pem);
         return key;
     }
 }
