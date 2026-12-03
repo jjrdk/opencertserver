@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
 using OpenCertServer.Est.Server.TrustAnchor;
 using OpenCertServer.Data;
 using OpenCertServer.Data.PostgreSql;
@@ -190,6 +191,13 @@ internal static class Program
 
         if (dn.Value is not null)
         {
+            if (IsPostQuantumProfileConfigured(args, builder.Configuration, "ml-dsa")
+             || IsPostQuantumProfileConfigured(args, builder.Configuration, "slh-dsa"))
+            {
+                throw new InvalidOperationException(
+                    "A configured post-quantum CA profile cannot be combined with the classical self-signed dn option.");
+            }
+
             services = services.AddSelfSignedCertificateAuthority(
                     new X500DistinguishedName(
                         dn.Value.StartsWith("CN=") ? dn.Value : $"CN={dn.Value}"),
@@ -202,26 +210,11 @@ internal static class Program
         }
         else
         {
-            var rsaProfile = await CreateProfile(
-                args,
-                builder.Configuration,
-                profileName: "rsa",
-                certArgument: "--rsa",
-                keyArgument: "--rsa-key",
-                publishedArgument: "--rsa-published",
-                getPrivateKey: cert => cert.GetRSAPrivateKey()).ConfigureAwait(false);
-            var ecdsaProfile = await CreateProfile(
-                args,
-                builder.Configuration,
-                profileName: "ecdsa",
-                certArgument: "--ec",
-                keyArgument: "--ec-key",
-                publishedArgument: "--ec-published",
-                getPrivateKey: cert => cert.GetECDsaPrivateKey()).ConfigureAwait(false);
+            var profiles = await CreateConfiguredProfiles(args, builder.Configuration).ConfigureAwait(false);
             services = services
                 .AddCertificateAuthority(
                     new StaticCaConfiguration(
-                        new CaProfileSet("rsa", rsaProfile, ecdsaProfile),
+                        profiles,
                         ocspUrls.ToArray(),
                         crlUrls.ToArray(),
                         caIssuerUrls.ToArray(),
@@ -915,6 +908,67 @@ internal static class Program
         return forwardedHeadersOptions;
     }
 
+    private static bool IsPostQuantumProfileConfigured(string[] args, IConfiguration configuration, string family) =>
+        Array.IndexOf(args, $"--{family}") >= 0 || configuration[$"{family}:Pfx"] is not null;
+
+    internal static async Task<CaProfileSet> CreateConfiguredProfiles(string[] args, IConfiguration configuration)
+    {
+        List<CaProfile> profiles = [];
+        try
+        {
+            if (GetArgumentValue(args, "--rsa") is not null)
+            {
+                profiles.Add(await CreateProfile(args, configuration, "rsa", "--rsa", "--rsa-key",
+                    "--rsa-published", certificate => certificate.GetRSAPrivateKey()).ConfigureAwait(false));
+            }
+
+            if (GetArgumentValue(args, "--ec") is not null)
+            {
+                profiles.Add(await CreateProfile(args, configuration, "ecdsa", "--ec", "--ec-key",
+                    "--ec-published", certificate => certificate.GetECDsaPrivateKey()).ConfigureAwait(false));
+            }
+
+            foreach (var family in new[] { "ml-dsa", "slh-dsa" })
+            {
+                if (IsPostQuantumProfileConfigured(args, configuration, family))
+                {
+                    profiles.Add(await CreateProfile(args, configuration, family, $"--{family}", $"--{family}-key",
+                        $"--{family}-published", certificate => GetPostQuantumPrivateKey(certificate, family),
+                        pkcs12: true).ConfigureAwait(false));
+                }
+            }
+
+            if (profiles.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No CA profiles configured. Configure --rsa, --ec, --ml-dsa or --slh-dsa.");
+            }
+
+            return new CaProfileSet(profiles[0].Name, profiles.ToArray());
+        }
+        catch
+        {
+            foreach (var profile in profiles)
+            {
+                profile.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    private static IDisposable GetPostQuantumPrivateKey(X509Certificate2 certificate, string family)
+    {
+        IDisposable? key = family switch
+        {
+            "ml-dsa" => certificate.GetMLDsaPrivateKey(),
+            "slh-dsa" => certificate.GetSlhDsaPrivateKey(),
+            _ => throw new ArgumentException($"Unsupported post-quantum profile family '{family}'.", nameof(family))
+        };
+        return key ?? throw new InvalidOperationException(
+            $"The certificate configured for profile '{family}' has an incompatible private key.");
+    }
+
     internal static async Task<CaProfile> CreateProfile(
         string[] args,
         IConfiguration configuration,
@@ -922,17 +976,85 @@ internal static class Program
         string certArgument,
         string keyArgument,
         string publishedArgument,
-        Func<X509Certificate2, AsymmetricAlgorithm?> getPrivateKey)
+        Func<X509Certificate2, IDisposable?> getPrivateKey,
+        bool pkcs12 = false)
     {
-        using var certificate = await CreateCert(args, configuration, profileName, certArgument, keyArgument)
-            .ConfigureAwait(false);
-        var privateKey = getPrivateKey(certificate)
-         ?? throw new InvalidOperationException(
-                $"The certificate configured for profile '{profileName}' does not expose a compatible private key.");
-        using var activeCertificate = X509Certificate2.CreateFromPem(certificate.ExportCertificatePem());
-        var publishedCertificatePath =
-            GetArgumentValue(args, publishedArgument) ?? configuration[$"{profileName}:PublishedPem"];
+        var certificatePath = GetArgumentValue(args, certArgument) ?? configuration[$"{profileName}:Pfx"];
+        X509Certificate2Collection persistedCertificates = [];
+        try
+        {
+            if (pkcs12)
+            {
+                var algorithm = profileName == "ml-dsa" ? "ML-DSA-44" : "SLH-DSA-SHA2-128s";
+                if (OperatingSystem.IsMacOS() || !CaKeyOperations.IsPostQuantumSupported(algorithm))
+                {
+                    throw new PlatformNotSupportedException(
+                        $"Profile '{profileName}' requires native post-quantum X.509 support on Windows or Linux with OpenSSL 3.5 or later.");
+                }
 
+                persistedCertificates = X509CertificateLoader.LoadPkcs12CollectionFromFile(
+                    certificatePath ??
+                    throw new InvalidOperationException($"No PFX configured for profile '{profileName}'."),
+                    GetArgumentValue(args, $"--{profileName}-password") ?? configuration[$"{profileName}:Password"],
+                    X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
+            }
+
+            using var certificate = pkcs12
+                ? persistedCertificates.Cast<X509Certificate2>().Single(c => c.HasPrivateKey)
+                : await CreateCert(args, configuration, profileName, certArgument, keyArgument)
+            .ConfigureAwait(false);
+            var privateKey = getPrivateKey(certificate)
+             ?? throw new InvalidOperationException(
+                    $"The certificate configured for profile '{profileName}' does not expose a compatible private key.");
+            using var activeCertificate = X509Certificate2.CreateFromPem(certificate.ExportCertificatePem());
+            var publishedCertificatePath =
+                GetArgumentValue(args, publishedArgument) ?? configuration[$"{profileName}:PublishedPem"];
+
+            try
+            {
+                var issuingChain = pkcs12
+                    ? new X509Certificate2Collection(
+                        X509Certificate2.CreateFromPem(activeCertificate.ExportCertificatePem()))
+                    : await LoadCertificateBundle(certificatePath, activeCertificate).ConfigureAwait(false);
+                if (pkcs12)
+                {
+                    foreach (var persistedCertificate in persistedCertificates)
+                    {
+                        AddUniqueCertificate(issuingChain,
+                            X509Certificate2.CreateFromPem(persistedCertificate.ExportCertificatePem()));
+                    }
+                }
+
+                return new CaProfile
+                {
+                    Name = profileName,
+                    CertificateChain = issuingChain,
+                    PublishedCertificateChain = await LoadCertificateBundle(publishedCertificatePath, activeCertificate)
+                        .ConfigureAwait(false),
+                    CertificateValidity = TimeSpan.FromDays(90),
+                    CrlNumber = BigInteger.Zero,
+                    PrivateKey = privateKey,
+                    CertificatePolicies = ReadList(configuration, $"{profileName}:CertificatePolicies") ?? [],
+                    KeyUsage = ReadKeyUsage(configuration[$"{profileName}:KeyUsage"]),
+                    ExtendedKeyUsages = ReadList(configuration, $"{profileName}:ExtendedKeyUsages"),
+                    TrustAnchors = ReadProfileCaCertificates(configuration, $"{profileName}:TrustAnchors"),
+                    AdditionalChainCertificates = ReadProfileCaCertificates(
+                        configuration, $"{profileName}:AdditionalChainCertificates")
+                };
+            }
+            catch
+            {
+                privateKey.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            foreach (var persistedCertificate in persistedCertificates)
+            {
+                persistedCertificate.Dispose();
+            }
+        }
         // The active certificate's bundle path comes from the CLI cert argument when present, otherwise
         // from the JSON '<profile>:Pem' path. Resolving it like CreateCert does means a purely JSON
         // appliance configuration (no CLI args, as the container uses) no longer dereferences an

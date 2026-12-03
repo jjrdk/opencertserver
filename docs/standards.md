@@ -16,6 +16,40 @@ feature, so you can verify it rather than take it on trust.
 
 ## Enrollment protocols
 
+### Post-quantum signatures (FIPS 204 and FIPS 205)
+
+The CA supports pure ML-DSA-44/65/87 (FIPS 204) and all twelve SLH-DSA parameter
+sets (FIPS 205). Issuer and subject algorithms are independent: PQ CAs sign
+RSA/ECDSA CSRs and classical CAs sign PQ CSRs, as well as PQ-to-PQ issuance.
+Native .NET 10 operations verify CSR proof of possession and the resulting certificate
+chain. X.509, CRL and OCSP signature identifiers use absent parameters and no external
+prehash/context. CA rollover cross-signing works between classical and PQ keys.
+PKCS#8 and configured PKCS#12 preserve private keys; in-memory, PostgreSQL and MSSQL
+inventory preserve issued certificate bytes and profile provenance.
+
+`FipsOriented` allows these exact pure algorithms while rejecting unsupported, prehash,
+composite and ML-KEM signing identifiers. FIPS 203 ML-KEM is a KEM, not a signature
+algorithm. This application policy does not certify the underlying module to FIPS 140.
+Native availability is required (qualified on Linux/OpenSSL 3.5+); unsupported platforms
+fail explicitly. This is CA signature support, not a claim of PQ TLS/JWS/CMS support.
+
+**Implementation:** native `MLDsa` / `SlhDsa`, `CaKeyOperations`, `CertificateAuthority`,
+`FipsConfig`, `CertificateRevocationList` and `OcspHandler`.
+
+**Proving features:**
+[PostQuantumSigning.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumSigning.feature)
+covers the OIDs/friendly names of all 15 parameter sets, RSA/ECDSA cross-signing
+in both directions for every parameter set through both issuance APIs, tampered CSRs,
+signature verification/tampering, CRL algorithm binding, OCSP, rollover, PKCS#8 and real
+relational inventory.
+[PostQuantumProfileConfiguration.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumProfileConfiguration.feature)
+reloads PKCS#12 keys/chains and issuance policy, signs after reload, and rejects invalid
+passwords/families and unsupported platforms.
+[FipsCompliance.feature](../tests/opencertserver.certserver.tests/Features/FipsCompliance.feature)
+covers the allow-list, forbidden parameters/OIDs and fail-closed rollover.
+Set `OPENCERT_REQUIRE_PQ=1` when running the signing feature on a PQ-capable Linux runner
+to fail rather than skip if the provider is unavailable.
+
 ### Pluggable relational store
 
 The optional `opencertserver.data` module persists ACME accounts, complete order/authorization/

@@ -232,14 +232,20 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         LogCreatingCertificateForSubjectName(transformedRequest.SubjectName.Name);
 
         transformedRequest = CleanCsrExtensions(transformedRequest, profile);
-
-        var profilePrivateKey = profile.PrivateKey;
-        var x509SignatureGenerator = profilePrivateKey switch
+        // The issuer selects the signature hash, not the subject's CSR algorithm.
+        // Pure PQ requests have no external hash; a classical issuer still needs SHA-256.
+        if (request.HashAlgorithm == default && profile.PrivateKey is AsymmetricAlgorithm)
         {
-            RSA rsa => X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1),
-            ECDsa ecdsa => X509SignatureGenerator.CreateForECDsa(ecdsa),
-            _ => throw new NotSupportedException()
-        };
+            var issuingRequest = new CertificateRequest(request.SubjectName, request.PublicKey, HashAlgorithmName.SHA256);
+            foreach (var extension in request.CertificateExtensions)
+            {
+                issuingRequest.CertificateExtensions.Add(extension);
+            }
+
+            request = issuingRequest;
+        }
+
+        var x509SignatureGenerator = CaKeyOperations.CreateSignatureGenerator(profile.PrivateKey);
 
         var effectiveNotBefore = notBefore?.ToUniversalTime() ?? UtcToday();
         var effectiveNotAfter = notAfter?.ToUniversalTime() ?? effectiveNotBefore.Add(profile.CertificateValidity);
@@ -702,12 +708,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
                 includeKeyIdentifier: true,
                 includeIssuerAndSerial: false));
 
-        var signatureGenerator = issuerPrivateKey switch
-        {
-            RSA rsa => X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1),
-            ECDsa ecdsa => X509SignatureGenerator.CreateForECDsa(ecdsa),
-            _ => throw new NotSupportedException()
-        };
+        var signatureGenerator = CaKeyOperations.CreateSignatureGenerator(issuerPrivateKey);
 
         var today = UtcToday();
         return request.Create(
@@ -723,16 +724,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         X509KeyUsageFlags usageFlags,
         AsymmetricAlgorithm privateKey)
     {
-        var request = privateKey switch
-        {
-            RSA rsa => new CertificateRequest(
-                distinguishedName,
-                rsa,
-                HashAlgorithmName.SHA256,
-                RSASignaturePadding.Pss),
-            ECDsa ecdsa => new CertificateRequest(distinguishedName, ecdsa, HashAlgorithmName.SHA256),
-            _ => throw new NotSupportedException()
-        };
+        var request = distinguishedName.CreateCertificateRequest(privateKey);
 
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));

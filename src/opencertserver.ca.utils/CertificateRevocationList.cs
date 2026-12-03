@@ -4,7 +4,10 @@ using System.Formats.Asn1;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Ca;
 using X509Extensions;
+
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
 
 /// <summary>
 /// Defines a Certificate Revocation List (CRL).
@@ -105,7 +108,7 @@ public class CertificateRevocationList
     /// </summary>
     public static CertificateRevocationList LoadPem(
         ReadOnlySpan<char> pemCrl,
-        AsymmetricAlgorithm? issuerPublicKey = null)
+        IDisposable? issuerPublicKey = null)
     {
         pemCrl = pemCrl.Trim("-----BEGIN X509 CRL-----").Trim("-----END X509 CRL-----");
         var pemBytes = Convert.FromBase64String(pemCrl.ToString());
@@ -115,7 +118,7 @@ public class CertificateRevocationList
     /// <summary>
     /// Executes the Build operation.
     /// </summary>
-    public byte[] Build(HashAlgorithmName hashAlgorithmName, AsymmetricAlgorithm signingKey)
+    public byte[] Build(HashAlgorithmName hashAlgorithmName, IDisposable signingKey)
     {
         var tbsCertList = WriteTbsCertList(hashAlgorithmName, signingKey);
         var hashAlgo = Oids.GetSignatureAlgorithmOid(hashAlgorithmName, signingKey);
@@ -123,6 +126,8 @@ public class CertificateRevocationList
         {
             RSA rsa => rsa.SignData(tbsCertList, hashAlgorithmName, RSASignaturePadding.Pss),
             ECDsa ecdsa => ecdsa.SignData(tbsCertList, hashAlgorithmName, DSASignatureFormat.Rfc3279DerSequence),
+            MLDsa mlDsa => mlDsa.SignData(tbsCertList),
+            SlhDsa slhDsa => slhDsa.SignData(tbsCertList),
             _ => throw new NotSupportedException($"Signing key type {signingKey.GetType()} not supported.")
         };
         var writer = new AsnWriter(AsnEncodingRules.DER);
@@ -143,7 +148,7 @@ public class CertificateRevocationList
     private static void WriteAlgorithmIdentifier(
         AsnWriter writer,
         string oid,
-        AsymmetricAlgorithm key,
+        IDisposable key,
         HashAlgorithmName hashAlgorithmName)
     {
         using (writer.PushSequence())
@@ -242,7 +247,7 @@ public class CertificateRevocationList
     /// <summary>
     /// Executes the WriteTbsCertList operation.
     /// </summary>
-    private byte[] WriteTbsCertList(HashAlgorithmName hashAlgorithmName, AsymmetricAlgorithm signingKey)
+    private byte[] WriteTbsCertList(HashAlgorithmName hashAlgorithmName, IDisposable signingKey)
     {
         // Fix 3: use actual signing key type for OID determination (not a temporary RSA placeholder)
         var hashAlgoOid = Oids.GetSignatureAlgorithmOid(hashAlgorithmName, signingKey);
@@ -251,13 +256,7 @@ public class CertificateRevocationList
         var allExtensions = Extensions.ToList();
         if (allExtensions.All(e => e.Oid?.Value != "2.5.29.35"))
         {
-            var spki = signingKey switch
-            {
-                RSA rsa => rsa.ExportSubjectPublicKeyInfo(),
-                ECDsa ecdsa => ecdsa.ExportSubjectPublicKeyInfo(),
-                _ => throw new NotSupportedException(
-                    $"Key type {signingKey.GetType()} not supported for AKI derivation.")
-            };
+            var spki = signingKey.ExportSubjectPublicKeyInfo();
             // Compute the SHA-1 hash of the public key bit string (RFC 5280 §4.2.1.2 method 1)
             var keyIdentifier = ComputeKeyIdentifierFromSpki(spki);
             allExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromSubjectKeyIdentifier(keyIdentifier));
@@ -318,7 +317,7 @@ public class CertificateRevocationList
     /// <param name="issuerPublicKey">The public key of the issuer.</param>
     /// <returns>A populated instance of a <see cref="CertificateRevocationList"/>.</returns>
     /// <exception cref="CryptographicException">Raised if the signature cannot be verified or the content is malformed.</exception>
-    public static CertificateRevocationList Load(ReadOnlyMemory<byte> crl, AsymmetricAlgorithm? issuerPublicKey = null)
+    public static CertificateRevocationList Load(ReadOnlyMemory<byte> crl, IDisposable? issuerPublicKey = null)
     {
         // CRL ::= SEQUENCE {
         //     tbsCertList             TBSCertList,
@@ -339,6 +338,7 @@ public class CertificateRevocationList
 
         var outerOid = algoIdentifier.ReadObjectIdentifier(Asn1Tag.ObjectIdentifier);
         var signatureAlgo = outerOid.GetHashAlgorithmNameFromOid();
+        ValidatePostQuantumAlgorithm(outerOid, signatureAlgo, algoIdentifier, issuerPublicKey);
 
         if (issuerPublicKey != null && !issuerPublicKey.VerifySignature(tbsSpan, signature, signatureAlgo))
         {
@@ -397,7 +397,7 @@ public class CertificateRevocationList
     /// <param name="issuerPublicKey">The public key of the CRL issuer.</param>
     /// <returns><c>True</c> if the signature is verified, otherwise <c>False</c></returns>
     /// <exception cref="CryptographicException">Thrown if the content is malformed.</exception>
-    public static bool VerifyCrlSignature(ReadOnlyMemory<byte> crl, AsymmetricAlgorithm issuerPublicKey)
+    public static bool VerifyCrlSignature(ReadOnlyMemory<byte> crl, IDisposable issuerPublicKey)
     {
         var tbsSpan = ReadSignedContent(crl);
 
@@ -407,14 +407,24 @@ public class CertificateRevocationList
         reader.ThrowIfNotEmpty(); // Ensure we consumed only tbsCertList so far? No — continue
 
         // 1. Read tbsCertList (first SEQUENCE)
-        _ = certificateList.ReadSequence(Asn1Tag.Sequence);
+        var tbs = certificateList.ReadSequence(Asn1Tag.Sequence);
 
         // 2. Read signatureAlgorithm
+        var encodedAlgorithm = certificateList.PeekEncodedValue();
         var signatureAlgorithm = certificateList.ReadSequence(Asn1Tag.Sequence);
         var oid = signatureAlgorithm.ReadObjectIdentifier(Asn1Tag.ObjectIdentifier);
 
         // Map OID to HashAlgorithmName
         var hashAlgorithm = oid.GetHashAlgorithmNameFromOid();
+        ValidatePostQuantumAlgorithm(oid, hashAlgorithm, signatureAlgorithm, issuerPublicKey);
+        if (hashAlgorithm == default)
+        {
+            _ = tbs.ReadVersion();
+            if (!encodedAlgorithm.Span.SequenceEqual(tbs.ReadEncodedValue().Span))
+            {
+                throw new CryptographicException("CRL inner and outer post-quantum algorithms must match.");
+            }
+        }
 
         // 3. Read signatureValue (BIT STRING)
         var signatureValue = certificateList.ReadBitString(out var unusedBits, Asn1Tag.ConstructedBitString);
@@ -426,10 +436,24 @@ public class CertificateRevocationList
         certificateList.ThrowIfNotEmpty();
 
         // Remove leading zero if present (some implementations add it)
-        var signature = signatureValue.Length > 0 && signatureValue[0] == 0
+        var signature = issuerPublicKey is not (MLDsa or SlhDsa) && signatureValue.Length > 0 && signatureValue[0] == 0
             ? signatureValue.AsSpan(1).ToArray()
             : signatureValue;
         return issuerPublicKey.VerifySignature(tbsSpan, signature, hashAlgorithm);
+    }
+
+    private static void ValidatePostQuantumAlgorithm(
+        string oid, HashAlgorithmName hash, AsnReader parameters, IDisposable? key)
+    {
+        if (hash == default && parameters.HasData)
+        {
+            throw new CryptographicException("Post-quantum signature algorithm parameters must be absent.");
+        }
+
+        if (key is MLDsa or SlhDsa && oid != Oids.GetSignatureAlgorithmOid(default, key))
+        {
+            throw new CryptographicException("The CRL algorithm does not match the post-quantum issuer key.");
+        }
     }
 
     /// <summary>

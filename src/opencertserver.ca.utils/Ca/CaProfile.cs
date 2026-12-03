@@ -4,6 +4,8 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
+#pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
+
 /// <summary>
 /// Defines a CA profile with private key, certificate chain, and other properties.
 /// </summary>
@@ -11,11 +13,9 @@ public record CaProfile : IDisposable
 {
     private BigInteger _crlNumber;
     private readonly Lock _crlNumberLock = new();
-    private AsymmetricAlgorithm _privateKey = null!;
+    private IDisposable _privateKey = null!;
     private X509Certificate2Collection _certificateChain = [];
     private X509Certificate2Collection _publishedCertificateChain = [];
-    private X509Certificate2Collection _trustAnchors = [];
-    private X509Certificate2Collection _additionalChainCertificates = [];
     private readonly List<IValidateCaProfileRollover> _rolloverValidators = [];
 
     /// <summary>
@@ -33,7 +33,11 @@ public record CaProfile : IDisposable
     /// <summary>
     /// Gets the private key associated with the CA profile.
     /// </summary>
-    public required AsymmetricAlgorithm PrivateKey
+    /// <remarks>
+    /// Holds an RSA, ECDsa, MLDsa, or SlhDsa instance directly. IDisposable is their common
+    /// lifetime contract; native post-quantum keys do not derive from AsymmetricAlgorithm.
+    /// </remarks>
+    public required IDisposable PrivateKey
     {
         get { return _privateKey; }
         init { _privateKey = value; }
@@ -64,7 +68,7 @@ public record CaProfile : IDisposable
     /// </summary>
     public X509Certificate2Collection TrustAnchors
     {
-        get { return _trustAnchors; }
+        get { return field; }
         init
         {
             foreach (var certificate in value)
@@ -72,9 +76,9 @@ public record CaProfile : IDisposable
                 certificate.ValidateCertificateAuthority();
             }
 
-            _trustAnchors = value;
+            field = value;
         }
-    }
+    } = [];
 
     /// <summary>
     /// Gets CA certificates used only to build EST client authentication chains for this profile.
@@ -82,7 +86,7 @@ public record CaProfile : IDisposable
     /// </summary>
     public X509Certificate2Collection AdditionalChainCertificates
     {
-        get { return _additionalChainCertificates; }
+        get { return field; }
         init
         {
             foreach (var certificate in value)
@@ -90,9 +94,9 @@ public record CaProfile : IDisposable
                 certificate.ValidateCertificateAuthority();
             }
 
-            _additionalChainCertificates = value;
+            field = value;
         }
-    }
+    } = [];
 
     /// <summary>
     /// Gets the validity period for certificates issued by this CA profile.
@@ -145,7 +149,7 @@ public record CaProfile : IDisposable
     /// <exception cref="ArgumentNullException">Thrown when a required argument is null.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the profile has no current CA certificate to roll over.</exception>
     /// <exception cref="ArgumentException">Thrown when the provided certificate and key do not match or the certificate is not a CA certificate.</exception>
-    public void RollOver(X509Certificate2 certificate, AsymmetricAlgorithm privateKey)
+    public void RollOver(X509Certificate2 certificate, IDisposable privateKey)
     {
         ArgumentNullException.ThrowIfNull(certificate);
         ArgumentNullException.ThrowIfNull(privateKey);
@@ -229,7 +233,7 @@ public record CaProfile : IDisposable
     }
 
     private static void DisposeReplacedMaterials(
-        AsymmetricAlgorithm privateKey,
+        IDisposable privateKey,
         X509Certificate2Collection certificateChain,
         X509Certificate2Collection publishedCertificateChain,
         IEnumerable<X509Certificate2>? retainedCertificates = null)
@@ -266,7 +270,7 @@ public record CaProfile : IDisposable
         collection.Add(certificate);
     }
 
-    private static void EnsureCertificateMatchesPrivateKey(X509Certificate2 certificate, AsymmetricAlgorithm privateKey)
+    private static void EnsureCertificateMatchesPrivateKey(X509Certificate2 certificate, IDisposable privateKey)
     {
         var certificatePublicKey = ExportSubjectPublicKeyInfo(certificate);
         var privateKeyPublicKey = ExportSubjectPublicKeyInfo(privateKey);
@@ -285,23 +289,28 @@ public record CaProfile : IDisposable
 
     private static X509Certificate2 CreateCrossSignedCaCertificate(
         X509Certificate2 subjectCertificate,
-        AsymmetricAlgorithm subjectPrivateKey,
+        IDisposable subjectPrivateKey,
         X509Certificate2 issuerCertificate,
-        AsymmetricAlgorithm issuerPrivateKey)
+        IDisposable issuerPrivateKey)
     {
         var request = CreateCaCertificateRequest(subjectCertificate, subjectPrivateKey);
+        if (request.HashAlgorithm == default && issuerPrivateKey is not (MLDsa or SlhDsa))
+        {
+            var issuingRequest = new CertificateRequest(request.SubjectName, request.PublicKey, HashAlgorithmName.SHA256);
+            foreach (var extension in request.CertificateExtensions)
+            {
+                issuingRequest.CertificateExtensions.Add(extension);
+            }
+
+            request = issuingRequest;
+        }
         request.CertificateExtensions.Add(
             X509AuthorityKeyIdentifierExtension.CreateFromCertificate(
                 issuerCertificate,
                 includeKeyIdentifier: true,
                 includeIssuerAndSerial: false));
 
-        var signatureGenerator = issuerPrivateKey switch
-        {
-            RSA rsa => X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1),
-            ECDsa ecdsa => X509SignatureGenerator.CreateForECDsa(ecdsa),
-            _ => throw new NotSupportedException()
-        };
+        var signatureGenerator = CaKeyOperations.CreateSignatureGenerator(issuerPrivateKey);
 
         return request.Create(
             issuerCertificate.SubjectName,
@@ -313,18 +322,9 @@ public record CaProfile : IDisposable
 
     private static CertificateRequest CreateCaCertificateRequest(
         X509Certificate2 certificate,
-        AsymmetricAlgorithm privateKey)
+        IDisposable privateKey)
     {
-        var request = privateKey switch
-        {
-            RSA rsa => new CertificateRequest(
-                certificate.SubjectName,
-                rsa,
-                HashAlgorithmName.SHA256,
-                RSASignaturePadding.Pss),
-            ECDsa ecdsa => new CertificateRequest(certificate.SubjectName, ecdsa, HashAlgorithmName.SHA256),
-            _ => throw new NotSupportedException()
-        };
+        var request = certificate.SubjectName.CreateCertificateRequest(privateKey);
 
         var basicConstraints = certificate.Extensions.OfType<X509BasicConstraintsExtension>().SingleOrDefault();
         request.CertificateExtensions.Add(basicConstraints == null
@@ -350,30 +350,12 @@ public record CaProfile : IDisposable
 
     private static byte[] ExportSubjectPublicKeyInfo(X509Certificate2 certificate)
     {
-        using var rsa = certificate.GetRSAPublicKey();
-        if (rsa != null)
-        {
-            return rsa.ExportSubjectPublicKeyInfo();
-        }
-
-        using var ecdsa = certificate.GetECDsaPublicKey();
-        if (ecdsa != null)
-        {
-            return ecdsa.ExportSubjectPublicKeyInfo();
-        }
-
-        throw new NotSupportedException(
-            $"Unsupported certificate public key algorithm '{certificate.PublicKey.Oid.Value}'.");
+        return certificate.PublicKey.ExportSubjectPublicKeyInfo();
     }
 
-    private static byte[] ExportSubjectPublicKeyInfo(AsymmetricAlgorithm privateKey)
+    private static byte[] ExportSubjectPublicKeyInfo(IDisposable privateKey)
     {
-        return privateKey switch
-        {
-            RSA rsa => rsa.ExportSubjectPublicKeyInfo(),
-            ECDsa ecdsa => ecdsa.ExportSubjectPublicKeyInfo(),
-            _ => throw new NotSupportedException($"Unsupported private key algorithm '{privateKey.GetType().Name}'.")
-        };
+        return privateKey.ExportSubjectPublicKeyInfo();
     }
 
     /// <summary>
@@ -441,5 +423,6 @@ public record CaProfile : IDisposable
     /// <summary>
     /// Gets the private key for the OCSP signing certificate.
     /// </summary>
-    public AsymmetricAlgorithm? OcspSigningKey { get; init; }
+    /// <remarks>Accepts the same native key types as <see cref="PrivateKey"/>.</remarks>
+    public IDisposable? OcspSigningKey { get; init; }
 }

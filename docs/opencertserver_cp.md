@@ -81,8 +81,12 @@ of a request.
 
 Operators may enable the standalone host's FIPS-oriented profile checks with
 `Fips__Enabled=true`. Configuration loading then rejects configured CA profiles that do not use RSA keys of at
-least 3072 bits or NIST P-256/P-384/P-521 ECDSA keys, or certificates signed with SHA-1 or
-weaker/unsupported signature algorithms. The host's existing TLS policy requires TLS 1.2 or
+least 3072 bits, NIST P-256/P-384/P-521 ECDSA keys, pure ML-DSA-44/65/87 keys, or pure
+SLH-DSA keys with any of the twelve SHA2/SHAKE parameter sets. Classical certificate signatures
+must use SHA-256 or stronger; pure ML-DSA and SLH-DSA signatures are also allowed, with absent
+algorithm parameters. Prehash, composite, KEM, and other unsupported algorithms are rejected.
+Post-quantum public key parameters must also be absent. Native post-quantum operations require
+a compatible cryptographic provider. The host's existing TLS policy requires TLS 1.2 or
 newer. For RSA-PSS, both the message digest and MGF1 digest must be SHA-256 or stronger, including
 the SHA-1 defaults applied when parameters are omitted. The same profile checks apply before a CA
 rollover is committed. This configuration is a cryptographic hardening measure only; it does not

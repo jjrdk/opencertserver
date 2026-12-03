@@ -122,8 +122,16 @@ The standalone host enforces the `FipsOriented` policy when the CA configuration
 The default is disabled. When enabled, configuration loading validates every configured CA
 profile and fails if any profile has no issuing certificate, uses an RSA key smaller than 3072 bits, uses an
 elliptic-curve key outside NIST P-256/P-384/P-521, contains an unsupported public-key algorithm,
-or contains a CA, published, client-trust, or OCSP certificate not signed with SHA-256 or stronger.
+or contains a CA, published, client-trust, or OCSP certificate not signed with SHA-256 or stronger
+(classical signatures) or an approved pure post-quantum algorithm.
 The same checks apply to private keys and certificate chains used for delegated OCSP signing.
+
+The post-quantum allow-list is ML-DSA-44/65/87 (FIPS 204) and all twelve SLH-DSA parameter
+sets (FIPS 205: SHA2/SHAKE, 128/192/256, s/f). Public-key and signature AlgorithmIdentifier
+parameters must be absent; inner and outer certificate signature identifiers must match.
+Pure signatures use the native algorithm with an empty context, not an external SHA-256
+prehash. Prehash and composite schemes are not enabled. ML-KEM (FIPS 203) is a key-encapsulation
+mechanism, not a certificate signing algorithm, and is not accepted as a CA key.
 
 The setting is available to embedded hosts through the optional `FipsConfig` argument on
 `CaConfiguration`; its constructor checks the complete synchronous profile snapshot, so every
@@ -239,13 +247,17 @@ does not depend on the server's local time zone
 
 ### Profile configuration (certserver)
 
-`certserver` builds one profile per key file pair (`--rsa`/`--rsa-key`, `--ec`/`--ec-key`) and
-reads the rest of the profile from configuration under the profile's name (`rsa:…`, `ecdsa:…`;
+`certserver` builds one profile per configured classical key file pair
+(`--rsa`/`--rsa-key`, `--ec`/`--ec-key`) or post-quantum PKCS#12 bundle
+(`--ml-dsa`, `--slh-dsa`). It reads the rest of the profile from configuration under the
+profile's name (`rsa:…`, `ecdsa:…`, `ml-dsa:…`, `slh-dsa:…`;
 as environment variables `rsa__…`):
 
 | Key | Meaning |
 |---|---|
 | `Pem` / `KeyPem` | Certificate/private-key file paths; equivalent to `--rsa`/`--rsa-key` or `--ec`/`--ec-key`. Both profiles are required for a local CA. |
+| `Pfx` | For `ml-dsa` / `slh-dsa`, path to a PKCS#12 bundle with exactly one private-key-bearing issuing certificate and its public chain. CLI `--ml-dsa <path>` / `--slh-dsa <path>` takes precedence. The key must match the configured family. |
+| `Password` | Post-quantum PKCS#12 password. CLI `--ml-dsa-password` / `--slh-dsa-password` takes precedence; prefer a protected configuration/secret source to avoid exposing passwords in process arguments. |
 | `PublishedPem` | Optional additional PEM certificates to publish alongside the issuing chain, e.g. rollover certificates (also `--rsa-published` / `--ec-published`). |
 | `TrustAnchors` | PEM file path or array of paths containing explicit roots for EST client authentication against this profile only. Every certificate in these files is explicitly trusted. Default: none beyond the issuing chain's roots. |
 | `AdditionalChainCertificates` | PEM file path or array of paths containing untrusted CA intermediates for this profile's EST client authentication. Does not establish trust. Default: none. |
@@ -261,11 +273,39 @@ intermediate chain and root. All of these certificates populate `CaProfile.Certi
 RFC 7030 section 4.1.3 requires `/cacerts` to include the current root and the intermediates needed
 to validate issued certificates: `PublishedCertificateChain` supplements, never replaces, that chain.
 
-**Key algorithms.** A profile signs requests of either key algorithm: an ECDSA profile issues for an
-RSA key and the reverse. The issued certificate keeps the request's key and carries the signature
+The first configured profile is the default, in order RSA, ECDSA, ML-DSA, SLH-DSA. A
+post-quantum-only CA configuration is supported; do not combine it with the classical
+self-signed `--dn` option. Post-quantum bundles retain the private key and issuing chain on
+restart; inventory storage retains the issued certificate and issuing-profile provenance
+without algorithm-specific database migrations. `PublishedPem` (also
+`--ml-dsa-published` / `--slh-dsa-published`) and the other policy/trust keys above apply
+unchanged. Post-quantum signing keys are signature-only: use `DigitalSignature` for leaf
+key usage, not `KeyEncipherment` or `KeyAgreement`.
+
+**Key algorithms.** Profiles support RSA, ECDSA, ML-DSA-44/65/87 and
+SLH-DSA-{SHA2,SHAKE}-{128,192,256}{s,f}. A post-quantum CA can sign an RSA/ECDSA CSR
+and a classical CA can sign a post-quantum CSR. The issued certificate keeps the request's key and carries the signature
 algorithm of the profile's CA key
 ([CertificateAuthority.feature](../tests/opencertserver.certserver.tests/Features/CertificateAuthority.feature),
-"A profile signs requests of either key algorithm").
+"A profile signs requests of either key algorithm";
+[PostQuantumSigning.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumSigning.feature)).
+Rollover cross-signing, CRLs and OCSP responses also support these pure post-quantum signatures.
+The host loads post-quantum CA keys from PFX; embedded applications can use
+`CertificateAuthority.CreateSelfSignedPostQuantum` and native `MLDsa` / `SlhDsa` keys for
+PKCS#8 export/import. `CaProfile.PrivateKey` and `OcspSigningKey` hold the native key
+instances directly using their common `IDisposable` lifetime contract; the PQ types
+do not derive from `AsymmetricAlgorithm`. Pattern-match the native key type to access
+its algorithm-specific APIs. Signature OIDs and friendly names are maintained in
+`Oids.cs`.
+
+**Platform requirements.** Post-quantum operations use .NET 10's experimental native cryptographic
+APIs, not a managed replacement. The qualified test platform is Linux with OpenSSL 3.5+
+(for example the .NET 10 Alpine SDK image); stock images with OpenSSL 3.0 cannot sign these
+algorithms. Windows requires a provider/OS supporting the selected algorithm and X.509
+operations. macOS does not support these native PQ X.509 operations. Unsupported
+configurations fail explicitly, without falling back to RSA/ECDSA. Certificate algorithm
+support does not imply TLS, ACME/JWS, SCEP/CMS or CLI key-generation support; retain classical
+transport/authentication keys where those protocols require them.
 
 ### Registration authority configuration
 

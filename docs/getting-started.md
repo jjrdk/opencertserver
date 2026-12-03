@@ -198,10 +198,51 @@ dotnet opencertserver.certserver.dll \
 | `--rsa-key <path>` | Path to the RSA CA private key PEM file (optional if the key is embedded in the cert file). |
 | `--ec <path>` | Path to the ECDSA CA certificate PEM file. |
 | `--ec-key <path>` | Path to the ECDSA CA private key PEM file (optional if the key is embedded in the cert file). |
+| `--ml-dsa <path>` | ML-DSA CA PKCS#12 bundle (private issuing key plus public certificate chain). |
+| `--slh-dsa <path>` | SLH-DSA CA PKCS#12 bundle (private issuing key plus public certificate chain). |
 
-At least one of `--dn` or `--rsa`/`--ec` must be supplied; the server throws on startup otherwise.
+Supply `--dn` or at least one configured profile; the server throws on startup otherwise.
+Post-quantum profiles may instead use `ml-dsa:Pfx` / `slh-dsa:Pfx` configuration.
+Read PKCS#12 passwords from `ml-dsa:Password` / `slh-dsa:Password` through a protected
+configuration provider, or override with `--ml-dsa-password` / `--slh-dsa-password`.
+Do not combine post-quantum profiles with `--dn`.
 The development listener accepts TLS 1.2/1.3. Appliance images enforce **TLS 1.3 only** for all
 roles and reject ephemeral `--dn` CAs; provision persistent CA certificates and keys instead.
+
+### Post-quantum CA keys
+
+Use .NET 10 with native PQ X.509 support (tested on Linux/OpenSSL 3.5+; macOS is
+unsupported). An embedded host can create a profile and persist its key as follows:
+
+```csharp
+using var profile = CertificateAuthority.CreateSelfSignedPostQuantum(
+    "ml-dsa", new X500DistinguishedName("CN=ML-DSA Root"),
+    TimeSpan.FromDays(365), "ML-DSA-65");
+File.WriteAllBytes("ml-dsa.pfx",
+    profile.CertificateChain[0].Export(X509ContentType.Pkcs12, password));
+```
+
+`password` must come from a protected secret source. Persist the PFX securely, then configure
+`ml-dsa:Pfx=ml-dsa.pfx` and `ml-dsa:Password` to reload it in `certserver`.
+For an embedded CA, pass the profile into `new CaProfileSet("ml-dsa", profile)` and
+`new CaConfiguration(profiles, [], [], [])`, then `AddCertificateAuthority(configuration)`.
+The configuration owns the profile; do not dispose it until the host has stopped.
+Import `OpenCertServer.Ca`, `OpenCertServer.Ca.Utils.Ca` and
+`System.Security.Cryptography.X509Certificates`.
+
+Profiles hold native `RSA`, `ECDsa`, `MLDsa`, or `SlhDsa` keys directly, without
+a wrapper. `PrivateKey` and `OcspSigningKey` use their common `IDisposable` lifetime
+contract because the native PQ types do not derive from `AsymmetricAlgorithm`.
+Use pattern matching to access the algorithm-specific APIs. For example, an ML-DSA
+profile's key is available as `(MLDsa)profile.PrivateKey` (import
+`System.Security.Cryptography`). The profile owns and disposes that key.
+
+The same API accepts ML-DSA-44/65/87 and every
+SLH-DSA-{SHA2,SHAKE}-{128,192,256}{s,f} parameter set. Both PEM CSR and direct request APIs
+support PQ-to-RSA/ECDSA, RSA/ECDSA-to-PQ and PQ-to-PQ issuance without changing the
+subject public key. Configure `Fips__Enabled=true` to apply the FIPS-oriented algorithm
+policy; this is not a FIPS 140 validated-module claim. See
+[profile configuration and limitations](documentation.md#profile-configuration-certserver).
 
 For a containerized deployment, start with the [headless appliance operator guide](appliance.md).
 The equivalent Docker smoke test is:
