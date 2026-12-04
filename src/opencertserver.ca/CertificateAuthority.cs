@@ -234,15 +234,16 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         transformedRequest = CleanCsrExtensions(transformedRequest, profile);
         // The issuer selects the signature hash, not the subject's CSR algorithm.
         // Pure PQ requests have no external hash; a classical issuer still needs SHA-256.
-        if (request.HashAlgorithm == default && profile.PrivateKey is AsymmetricAlgorithm)
+        if (transformedRequest.HashAlgorithm == default && profile.PrivateKey is AsymmetricAlgorithm)
         {
-            var issuingRequest = new CertificateRequest(request.SubjectName, request.PublicKey, HashAlgorithmName.SHA256);
-            foreach (var extension in request.CertificateExtensions)
+            var issuingRequest = new CertificateRequest(
+                transformedRequest.SubjectName, transformedRequest.PublicKey, HashAlgorithmName.SHA256);
+            foreach (var extension in transformedRequest.CertificateExtensions)
             {
                 issuingRequest.CertificateExtensions.Add(extension);
             }
 
-            request = issuingRequest;
+            transformedRequest = issuingRequest;
         }
 
         var x509SignatureGenerator = CaKeyOperations.CreateSignatureGenerator(profile.PrivateKey);

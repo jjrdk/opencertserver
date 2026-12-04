@@ -40,8 +40,9 @@ fail explicitly. This is CA signature support, not a claim of PQ TLS/JWS/CMS sup
 [PostQuantumSigning.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumSigning.feature)
 covers the OIDs/friendly names of all 15 parameter sets, RSA/ECDSA cross-signing
 in both directions for every parameter set through both issuance APIs, tampered CSRs,
-signature verification/tampering, CRL algorithm binding, OCSP, rollover, PKCS#8 and real
-relational inventory.
+transformed-subject and extension preservation for classical issuers, signature
+verification/tampering, CRL algorithm binding, OCSP, rollover, PKCS#8 and real relational
+inventory.
 [PostQuantumProfileConfiguration.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumProfileConfiguration.feature)
 reloads PKCS#12 keys/chains and issuance policy, signs after reload, and rejects invalid
 passwords/families and unsupported platforms.

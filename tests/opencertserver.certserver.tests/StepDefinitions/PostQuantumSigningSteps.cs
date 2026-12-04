@@ -82,6 +82,32 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
             await _authority.SignCertificateRequest(_request)).Certificate);
     }
 
+    [When("the CA signs the interoperability CSR after a request transformation")]
+    public async Task WhenSignedAfterTransformation()
+    {
+        _authority!.Dispose();
+        _authority = new CertificateAuthority(
+            _configuration, _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
+            NullLogger<CertificateAuthority>.Instance, new InteropTransformer(_subjectKey!));
+        await WhenSigned();
+    }
+
+    [Then("both certificates retain the transformed subject and sanitized extensions")]
+    public void ThenTransformedRequestIsIssued()
+    {
+        Assert.Equal(2, _issued.Count);
+        foreach (var certificate in _issued)
+        {
+            Assert.Equal("CN=transformed.example", certificate.Subject);
+            Assert.Equal(_subjectKey!.ExportSubjectPublicKeyInfo(), certificate.PublicKey.ExportSubjectPublicKeyInfo());
+            Assert.Single(certificate.Extensions, extension => extension.Oid?.Value == Oids.SubjectAltName);
+            Assert.Single(certificate.Extensions, extension => extension.Oid?.Value == Oids.SubjectKeyIdentifier);
+            Assert.Single(certificate.Extensions, extension => extension.Oid?.Value == Oids.AuthorityKeyIdentifier);
+            Assert.DoesNotContain(certificate.Extensions, extension => extension.Oid?.Value == "1.2.3.4");
+            VerifyChain(certificate, _profile.CertificateChain[0]);
+        }
+    }
+
     [When("an interoperability certificate is re-enrolled")]
     public async Task WhenReEnrolled()
     {
@@ -418,5 +444,18 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
     {
         public Task<bool> Validate(X509Chain chain, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+    }
+
+    private sealed class InteropTransformer(IDisposable key) : ITransformCertificateRequests
+    {
+        public Task<TransformResult> Transform(TransformContext context, CancellationToken cancellationToken = default)
+        {
+            var request = new X500DistinguishedName("CN=transformed.example").CreateCertificateRequest(key);
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddDnsName("transformed.example");
+            request.CertificateExtensions.Add(san.Build());
+            request.CertificateExtensions.Add(new X509Extension("1.2.3.4", [0x05, 0x00], false));
+            return Task.FromResult(TransformResult.Passed(context.RequestId, request));
+        }
     }
 }
