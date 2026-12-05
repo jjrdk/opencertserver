@@ -17,6 +17,8 @@ public sealed class CleanCsrTransformer : ITransformCertificateRequests
         _config = config;
     }
 
+    public uint TransformationOrder => 100;
+
     public async Task<TransformResult> Transform(
         TransformContext context,
         CancellationToken cancellationToken)

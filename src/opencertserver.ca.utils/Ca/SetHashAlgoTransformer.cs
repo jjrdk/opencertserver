@@ -12,6 +12,8 @@ public sealed class SetHashAlgoTransformer : ITransformCertificateRequests
         _config = config;
     }
 
+    public uint TransformationOrder => 200;
+
     public async Task<TransformResult> Transform(
         TransformContext context,
         CancellationToken cancellationToken)

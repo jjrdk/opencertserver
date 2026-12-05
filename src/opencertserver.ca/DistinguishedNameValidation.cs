@@ -13,6 +13,8 @@ public sealed partial class DistinguishedNameValidation : IValidateCertificateRe
         _logger = logger;
     }
 
+    public uint ValidationOrder => 700;
+
     public Task<ValidationResult> Validate(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)

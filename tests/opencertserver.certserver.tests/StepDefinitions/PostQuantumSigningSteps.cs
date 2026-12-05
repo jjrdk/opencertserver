@@ -451,6 +451,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
 
     private sealed class InteropTransformer(IDisposable key) : ITransformCertificateRequests
     {
+        public uint TransformationOrder => 100;
+
         public Task<TransformResult> Transform(TransformContext context, CancellationToken cancellationToken = default)
         {
             var request = new X500DistinguishedName("CN=transformed.example").CreateCertificateRequest(key);

@@ -7,5 +7,4 @@ namespace OpenCertServer.Ca.Utils.Ca;
 public sealed record ValidatorRegistration(
     string Name,
     ValidatorPhase Phase,
-    int Order,
     IValidateCertificateRequests Validator);

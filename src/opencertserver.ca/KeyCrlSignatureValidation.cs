@@ -16,6 +16,8 @@ public sealed partial class KeyCrlSignatureValidation : IValidateCertificateRequ
         _logger = logger;
     }
 
+    public uint ValidationOrder => 600;
+
     public async Task<ValidationResult> Validate(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)

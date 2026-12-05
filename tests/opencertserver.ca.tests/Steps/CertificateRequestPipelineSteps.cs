@@ -54,8 +54,7 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
             "custom approval" => ValidationResult.NeedsApproval("Manual review required.", "manual-review"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown validation outcome.")
         };
-        _registrations.Add(new ValidatorRegistration(phase, parsedPhase, 0,
-            new PhaseValidator(this, phase, result)));
+        _registrations.Add(new ValidatorRegistration(phase, parsedPhase, new PhaseValidator(this, phase, result)));
     }
 
     [When(@"^the CA signs through its (request-validator|registered-pipeline) constructor$")]
@@ -166,6 +165,8 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
     private sealed class LegacyValidator(CertificateRequestPipelineSteps state)
         : IValidateCertificateRequests<PreIssuingContext>
     {
+        public uint ValidationOrder => 1000;
+
         public Task<ValidationResult> Validate(
             PreIssuingContext context,
             CancellationToken cancellationToken = default)
@@ -182,6 +183,8 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
     private sealed class ContextValidator(CertificateRequestPipelineSteps state)
         : IValidateCertificateRequests<PreIssuingContext>
     {
+        public uint ValidationOrder => 1000;
+
         public Task<ValidationResult> Validate(PreIssuingContext context, CancellationToken cancellationToken = default)
         {
             state.AssertContext(context.Request, context.Profile, context.Requestor, context.ReenrollingFrom,
@@ -196,6 +199,8 @@ public sealed class CertificateRequestPipelineSteps : IDisposable
         string phase,
         ValidationResult result) : IValidateCertificateRequests
     {
+        public uint ValidationOrder => 1000;
+
         public async Task<ValidationResult> Validate(
             RequestContext context,
             CancellationToken cancellationToken = default)

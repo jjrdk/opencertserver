@@ -18,6 +18,8 @@ public sealed partial class AuthenticatedSubjectValidation : IValidateCertificat
         _requestValueConverter = requestValueConverter ?? new AuthenticatedSubjectRequestValueConverter();
     }
 
+    public uint ValidationOrder => 800;
+
     public Task<ValidationResult> Validate(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)

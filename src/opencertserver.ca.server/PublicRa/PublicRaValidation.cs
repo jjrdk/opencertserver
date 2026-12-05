@@ -19,6 +19,8 @@ public sealed class PublicRaValidation : IValidateCertificateRequests<PreIssuing
         _options = options;
     }
 
+    public uint ValidationOrder => 1000;
+
     /// <inheritdoc />
     public async Task<ValidationResult> Validate(
         PreIssuingContext context,

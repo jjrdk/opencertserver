@@ -12,6 +12,8 @@ public sealed class DisallowedCsrExtensionsValidator : IValidateCertificateReque
         _profiles = profiles;
     }
 
+    public uint ValidationOrder => 1000;
+
     public async Task<ValidationResult> Validate(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)

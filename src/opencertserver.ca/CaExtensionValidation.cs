@@ -16,6 +16,8 @@ public sealed partial class CaExtensionValidation : IValidateCertificateRequests
         _logger = logger;
     }
 
+    public uint ValidationOrder => 900;
+
     public async Task<ValidationResult> Validate(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)
