@@ -47,7 +47,7 @@ public static class TpmCaExtensions
             var ecdsaProfile = factory.CreateOrLoadEcDsaProfile("ecdsa");
             return new CaProfileSet("default", rsaProfile, ecdsaProfile);
         });
-        services.AddSingleton<StaticCaConfiguration>(sp =>
+        services.AddSingleton<IConfigureCa>(sp =>
             new StaticCaConfiguration(
                 sp.GetRequiredService<IStoreCaProfiles>(),
                 ocspUrls ?? [],
@@ -66,7 +66,7 @@ public static class TpmCaExtensions
         services.AddValidatorPipeline();
         services.AddScoped<ICertificateAuthority>(sp =>
             new CertificateAuthority(
-                sp.GetRequiredService<StaticCaConfiguration>(),
+                sp.GetRequiredService<IConfigureCa>(),
                 sp.GetRequiredService<IStoreCertificates>(),
                 chainValidation ?? new AcceptAllX509Chains(),
                 certificateIdGenerator ?? new RandomNumberCertificateIdGenerator(),

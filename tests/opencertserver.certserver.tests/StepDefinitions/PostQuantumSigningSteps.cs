@@ -88,7 +88,7 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         _authority!.Dispose();
         _authority = new CertificateAuthority(
             _configuration, _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
-            NullLogger<CertificateAuthority>.Instance, new InteropTransformer(_subjectKey!));
+            NullLogger<CertificateAuthority>.Instance, [new InteropTransformer(_subjectKey!)]);
         await WhenSigned();
     }
 
@@ -135,7 +135,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
             VerifyChain(certificate, _profile.CertificateChain[0]);
             if (_profile.PrivateKey is MLDsa or SlhDsa)
             {
-                Assert.Equal(Oids.GetSignatureAlgorithmOid(default, _profile.PrivateKey), certificate.SignatureAlgorithm.Value);
+                Assert.Equal(Oids.GetSignatureAlgorithmOid(default, _profile.PrivateKey),
+                    certificate.SignatureAlgorithm.Value);
                 VerifyPureSignature(certificate, _profile.PrivateKey);
             }
         }
@@ -184,10 +185,10 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         var key = _profile.PrivateKey;
         var signatureOid = Oids.GetSignatureAlgorithmOid(default, key);
         foreach (var (oid, parameters) in new[]
-        {
-            (signatureOid, true),
-            (signatureOid == Oids.MLDsa44 ? Oids.MLDsa65 : Oids.MLDsa44, false)
-        })
+            {
+                (signatureOid, true),
+                (signatureOid == Oids.MLDsa44 ? Oids.MLDsa65 : Oids.MLDsa44, false)
+            })
         {
             var original = new AsnReader(_crl!, AsnEncodingRules.DER).ReadSequence();
             var writer = new AsnWriter(AsnEncodingRules.DER);
@@ -375,6 +376,7 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
                 {
                     Assert.Equal(algorithm, Assert.IsAssignableFrom<SlhDsa>(key).Algorithm.Name);
                 }
+
                 break;
         }
     }
@@ -397,7 +399,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         {
             Name = "interop",
             PrivateKey = key,
-            CertificateChain = [request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1))],
+            CertificateChain =
+                [request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1))],
             CertificateValidity = TimeSpan.FromDays(30)
         };
     }

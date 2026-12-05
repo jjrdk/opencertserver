@@ -1,7 +1,4 @@
-﻿using OpenCertServer.Ca.Protocol;
-using OpenCertServer.Ca.Utils.X509;
-
-namespace OpenCertServer.Ca;
+﻿namespace OpenCertServer.Ca;
 
 using System;
 using System.Linq;
@@ -30,12 +27,21 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
       | X509KeyUsageFlags.KeyEncipherment
       | X509KeyUsageFlags.NonRepudiation;
 
-    private readonly StaticCaConfiguration _config;
+    private readonly IConfigureCa _config;
     private readonly ILogger<ICertificateAuthority> _logger;
     private readonly IStoreCertificates _certificateStore;
     private readonly IValidateX509Chains _x509ChainValidation;
     private readonly IGenerateCertificateId _certificateIdGenerator;
     private readonly IValidatorPipeline _pipeline;
+    internal static readonly HashSet<string> ServerManagedOids =
+    [
+        with(StringComparer.Ordinal),
+        Oids.SubjectKeyIdentifier, // 2.5.29.14 — fresh SKI always generated from public key
+        Oids.AuthorityInformationAccess, // 1.3.6.1.5.5.7.1.1 — added from config (OCSP/CA issuers)
+        Oids.CrlDistributionPoints, // 2.5.29.31 — added from config (CRL URLs)
+        Oids.AuthorityKeyIdentifier, // 2.5.29.35 — added from issuer certificate
+        Oids.CertPolicies // 2.5.29.32 — the CA's assertion, from the profile; never from the CSR
+    ];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CertificateAuthority"/> class.
@@ -45,16 +51,16 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <param name="x509ChainValidation">The X509 chain validation.</param>
     /// <param name="certificateIdGenerator">The certificate ID generator.</param>
     /// <param name="logger">The logger.</param>
-    /// <param name="transformer"></param>
+    /// <param name="transformers">The transformers to run through the pipeline, or the built-in set when empty.</param>
     /// <param name="validators">The request validators to run through the pipeline, or the built-in set when empty.</param>
     /// <exception cref="ArgumentException"></exception>
     public CertificateAuthority(
-        StaticCaConfiguration config,
+        IConfigureCa config,
         IStoreCertificates certificateStore,
         IValidateX509Chains x509ChainValidation,
         IGenerateCertificateId certificateIdGenerator,
         ILogger<CertificateAuthority> logger,
-        ITransformCertificateRequests? transformer = null,
+        IEnumerable<ITransformCertificateRequests>? transformers = null,
         params IValidateCertificateRequests[] validators)
     {
         _config = config;
@@ -73,7 +79,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
                 new KeyCrlSignatureValidation(_config.Profiles, NullLogger<KeyCrlSignatureValidation>.Instance),
                 new AuthenticatedSubjectValidation(NullLogger<AuthenticatedSubjectValidation>.Instance),
             ];
-        _pipeline = ValidatorPipeline.FromCertificateRequestValidators(transformer, requestValidators);
+        _pipeline = ValidatorPipeline.FromCertificateRequestValidators(transformers, requestValidators);
     }
 
     /// <summary>
@@ -87,7 +93,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     /// <param name="logger">The logger.</param>
     /// <param name="pipeline">The configured validator pipeline.</param>
     public CertificateAuthority(
-        StaticCaConfiguration config,
+        IConfigureCa config,
         IStoreCertificates certificateStore,
         IValidateX509Chains x509ChainValidation,
         IGenerateCertificateId certificateIdGenerator,
@@ -232,19 +238,6 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
         LogCreatingCertificateForSubjectName(transformedRequest.SubjectName.Name);
 
         transformedRequest = CleanCsrExtensions(transformedRequest, profile);
-        // The issuer selects the signature hash, not the subject's CSR algorithm.
-        // Pure PQ requests have no external hash; a classical issuer still needs SHA-256.
-        if (transformedRequest.HashAlgorithm == default && profile.PrivateKey is AsymmetricAlgorithm)
-        {
-            var issuingRequest = new CertificateRequest(
-                transformedRequest.SubjectName, transformedRequest.PublicKey, HashAlgorithmName.SHA256);
-            foreach (var extension in transformedRequest.CertificateExtensions)
-            {
-                issuingRequest.CertificateExtensions.Add(extension);
-            }
-
-            transformedRequest = issuingRequest;
-        }
 
         var x509SignatureGenerator = CaKeyOperations.CreateSignatureGenerator(profile.PrivateKey);
 
@@ -320,16 +313,8 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
     {
         // Server-managed OIDs are always regenerated below; strip them first to prevent duplicates
         // even if the caller listed them in AllowedCsrExtensions.
-        var serverManagedOids = new HashSet<string>(StringComparer.Ordinal)
-        {
-            Oids.SubjectKeyIdentifier, // 2.5.29.14 — fresh SKI always generated from public key
-            Oids.AuthorityInformationAccess, // 1.3.6.1.5.5.7.1.1 — added from config (OCSP/CA issuers)
-            Oids.CrlDistributionPoints, // 2.5.29.31 — added from config (CRL URLs)
-            Oids.AuthorityKeyIdentifier, // 2.5.29.35 — added from issuer certificate
-            Oids.CertPolicies, // 2.5.29.32 — the CA's assertion, from the profile; never from the CSR
-        };
         var serverManaged = request.CertificateExtensions
-            .Where(ext => ext.Oid?.Value is not null && serverManagedOids.Contains(ext.Oid.Value))
+            .Where(ext => ext.Oid?.Value is not null && ServerManagedOids.Contains(ext.Oid.Value))
             .ToArray();
         foreach (var ext in serverManaged)
         {
@@ -544,13 +529,13 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
                 .GetRevocationList(profile.Name, page, pageSize, cancellationToken)
                 .Select(c =>
                 {
-                    if (!c.RevocationReason.HasValue || c.RevocationReason.Value == X509RevocationReason.Unspecified)
+                    if (c.RevocationReason is null or X509RevocationReason.Unspecified)
                     {
                         return new RevokedCertificate(Convert.FromHexString(c.SerialNumber), c.RevocationDate!.Value);
                     }
 
                     var ext = new CertificateExtension(
-                        new Oid("2.5.29.21"),
+                        Oids.CrlReasons.InitializeOid(Oids.CrlReasonsFriendlyName),
                         c.RevocationReason.Value,
                         null,
                         null,
@@ -752,286 +737,4 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
 
     [LoggerMessage(LogLevel.Error, "{Errors}")]
     partial void LogErrors(string errors);
-}
-
-public sealed partial class KeyCrlSignatureValidation : IValidateCertificateRequests<PreIssuingContext>
-{
-    private readonly IStoreCaProfiles _caProfiles;
-    private readonly ILogger _logger;
-
-    public KeyCrlSignatureValidation(IStoreCaProfiles caProfiles, ILogger<KeyCrlSignatureValidation> logger)
-    {
-        _caProfiles = caProfiles;
-        _logger = logger;
-    }
-
-    public async Task<ValidationResult> Validate(
-        PreIssuingContext context,
-        CancellationToken cancellationToken = default)
-    {
-        var keyUsage = context.Request.CertificateExtensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
-        if (keyUsage == null)
-        {
-            return ValidationResult.Passed;
-        }
-
-        // keyCertSign and cRLSign are only permitted when the profile explicitly opts into CA issuance
-        // by listing 2.5.29.19 (basicConstraints) in AllowedCsrExtensions.
-        var caProfile = await _caProfiles.GetProfile(context.Profile, cancellationToken).ConfigureAwait(false);
-        if (caProfile.AllowedCsrExtensions.Contains(Oids.BasicConstraints2))
-        {
-            // RFC 5280 §4.2.1.3: keyCertSign MUST only appear when the cA bit is also asserted.
-            // cRLSign without keyCertSign is legitimate (indirect CRL issuers).
-            if (!keyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign))
-            {
-                return ValidationResult.Passed;
-            }
-
-            var basicConstraints = context.Request.CertificateExtensions
-                .OfType<X509BasicConstraintsExtension>().FirstOrDefault();
-            if (basicConstraints?.CertificateAuthority == true)
-            {
-                return ValidationResult.Passed;
-            }
-
-            LogCsrRequestsKeyCertSignWithoutCaTrue();
-            return ValidationResult.Reject(
-                "CSR requests keyCertSign but does not assert CA:TRUE in basicConstraints (RFC 5280 §4.2.1.3)");
-        }
-
-        // This is a non-CA profile; keyCertSign and cRLSign are never allowed.
-        if (keyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.CrlSign))
-        {
-            LogCsrRequestsCrlSignInKeyUsage();
-            return ValidationResult.Reject("CSR must not request CRL Sign in keyUsage");
-        }
-
-        if (keyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign))
-        {
-            LogCsrRequestsKeyCertSignInKeyUsage();
-            return ValidationResult.Reject("CSR must not request Key Cert Sign in keyUsage");
-        }
-
-        return ValidationResult.Passed;
-    }
-
-    [LoggerMessage(LogLevel.Error, "CSR requests Key Cert Sign in keyUsage")]
-    partial void LogCsrRequestsKeyCertSignInKeyUsage();
-
-    [LoggerMessage(LogLevel.Error, "CSR requests CRL Sign in keyUsage")]
-    partial void LogCsrRequestsCrlSignInKeyUsage();
-
-    [LoggerMessage(LogLevel.Error, "CSR requests keyCertSign without CA:TRUE in basicConstraints")]
-    partial void LogCsrRequestsKeyCertSignWithoutCaTrue();
-}
-
-public sealed partial class CaExtensionValidation : IValidateCertificateRequests<PreIssuingContext>
-{
-    private readonly IStoreCaProfiles _caProfiles;
-    private readonly ILogger _logger;
-
-    public CaExtensionValidation(IStoreCaProfiles caProfiles, ILogger<CaExtensionValidation> logger)
-    {
-        _caProfiles = caProfiles;
-        _logger = logger;
-    }
-
-    public async Task<ValidationResult> Validate(
-        PreIssuingContext context,
-        CancellationToken cancellationToken = default)
-    {
-        var caProfile = await _caProfiles.GetProfile(context.Profile, cancellationToken).ConfigureAwait(false);
-        var allowedOids = caProfile.AllowedCsrExtensions;
-
-        var basicConstraints = context.Request.CertificateExtensions.OfType<X509BasicConstraintsExtension>()
-            .FirstOrDefault();
-        if (basicConstraints?.CertificateAuthority == true && !allowedOids.Contains(Oids.BasicConstraints2))
-        {
-            LogCsrRequestsCaCertificate();
-            return ValidationResult.Reject("CSR must not request CA:TRUE in basicConstraints");
-        }
-
-        return ValidationResult.Passed;
-    }
-
-    [LoggerMessage(LogLevel.Error, "CSR requests CA:TRUE in basicConstraints")]
-    partial void LogCsrRequestsCaCertificate();
-}
-
-public sealed partial class DistinguishedNameValidation : IValidateCertificateRequests<PreIssuingContext>
-{
-    private readonly ILogger _logger;
-
-    public DistinguishedNameValidation(ILogger<DistinguishedNameValidation> logger)
-    {
-        _logger = logger;
-    }
-
-    public Task<ValidationResult> Validate(
-        PreIssuingContext context,
-        CancellationToken cancellationToken = default)
-    {
-        if (context.Request.SubjectName.Format(true)
-            .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-            .Any(x => x.StartsWith("CN=")))
-        {
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        // RFC 5280 §4.1.2.6: the subject MAY be empty when the identity is carried in subjectAltName
-        // (ACME clients such as certbot send SAN-only CSRs).
-        if (!context.Request.SubjectName.EnumerateRelativeDistinguishedNames().Any()
-         && context.Request.CertificateExtensions.Any(ext => ext.Oid?.Value == Oids.SubjectAltName))
-        {
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        LogDistinguishedNameNameDoesNotContainACommonNameCnAttribute(context.Request.SubjectName.Format(false));
-        return Task.FromResult(ValidationResult.Reject("Subject name must contain a Common Name (CN) attribute"));
-    }
-
-    [LoggerMessage(LogLevel.Error, "{DistinguishedName} name does not contain a Common Name (CN) attribute")]
-    partial void LogDistinguishedNameNameDoesNotContainACommonNameCnAttribute(string distinguishedName);
-}
-
-/// <summary>
-/// Validates that the CSR subject CN matches the authenticated requestor's identity.
-/// A client that is authenticated but has no name claim (e.g. a JWT with only role claims) is allowed through;
-/// subject binding only applies when the identity carries a name claim.
-/// </summary>
-public sealed class AuthenticatedSubjectRequestValueConverter : ICertificateRequestValueConverter
-{
-    public IReadOnlyCollection<string> GetValues(
-        CertificateRequest request,
-        string? profile = null,
-        ClaimsIdentity? requestor = null)
-    {
-        var values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        var csrCn = request.SubjectName
-            .EnumerateRelativeDistinguishedNames()
-            .Where(rdn => rdn.GetSingleElementType().Value == Oids.CommonName)
-            .Select(rdn => rdn.GetSingleElementValue())
-            .FirstOrDefault();
-        if (!string.IsNullOrEmpty(csrCn))
-        {
-            values.Add(csrCn);
-        }
-
-        foreach (var extension in request.CertificateExtensions.OfType<X509Extension>())
-        {
-            if (!string.Equals(extension.Oid?.Value, Oids.SubjectAltName, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var names = new GeneralNames(extension.RawData).Names;
-            foreach (var name in names)
-            {
-                // Only the names that identify someone are bound: rfc822Name, dNSName and the user
-                // principal name. A URI or an IP address says nothing about the requestor; the profile's
-                // extension rules govern those.
-                var sanValue = name switch
-                {
-                    {
-                        Type: GeneralName.GeneralNameType.Rfc822Name or GeneralName.GeneralNameType.DnsName,
-                        Value: AsnString asnString
-                    }
-                        => asnString.Value,
-                    {
-                        Type: GeneralName.GeneralNameType.OtherName,
-                        Value: OtherName { TypeId: Oids.UserPrincipalName } otherName
-                    }
-                        => otherName.StringValue,
-                    _ => null
-                };
-                if (!string.IsNullOrWhiteSpace(sanValue))
-                {
-                    values.Add(sanValue);
-                }
-            }
-        }
-
-        return values;
-    }
-}
-
-public sealed partial class AuthenticatedSubjectValidation : IValidateCertificateRequests<PreIssuingContext>
-{
-    private readonly ILogger _logger;
-    private readonly ICertificateRequestValueConverter _requestValueConverter;
-
-    public AuthenticatedSubjectValidation(
-        ILogger<AuthenticatedSubjectValidation> logger,
-        ICertificateRequestValueConverter? requestValueConverter = null)
-    {
-        _logger = logger;
-        _requestValueConverter = requestValueConverter ?? new AuthenticatedSubjectRequestValueConverter();
-    }
-
-    public Task<ValidationResult> Validate(
-        PreIssuingContext context,
-        CancellationToken cancellationToken = default)
-    {
-        if (context.Requestor == null)
-        {
-            // Anonymous enrollment is controlled by the authorization policy; nothing to bind here.
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        if (context.Requestor.FindFirst(RaClaimTypes.RaId) is not null)
-        {
-            // RA identity is bound to the configured delegation scope by RaScopeValidator instead.
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        var identityNames = context.Requestor.Claims
-            .Where(c => IdentityClaimTypes.Contains(c.Type) && !string.IsNullOrWhiteSpace(c.Value))
-            .Select(c => c.Value.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (identityNames.Count == 0)
-        {
-            // No name claim (e.g., a JWT with only role claims) — cannot enforce subject binding.
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        var csrValues = _requestValueConverter.GetValues(context.Request, context.Profile, context.Requestor);
-        if (csrValues.Count == 0)
-        {
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        // Every name the request asserts must be one of the identity's names: a request that carries the
-        // requestor's own CN next to someone else's e-mail address or UPN is not the requestor's.
-        var foreign = csrValues
-            .Where(value => !identityNames.Contains(value))
-            .OrderBy(v => v, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (foreign.Length == 0)
-        {
-            return Task.FromResult(ValidationResult.Passed);
-        }
-
-        var csrValue = string.Join(", ", foreign);
-        var identity = string.Join(", ", identityNames.OrderBy(v => v, StringComparer.OrdinalIgnoreCase));
-        LogSubjectMismatch(csrValue, identity);
-        return Task.FromResult(ValidationResult.Reject(
-            $"CSR values '{csrValue}' do not match authenticated identity '{identity}'"));
-    }
-
-    /// <summary>
-    /// The claim types that name an identity: <see cref="ClaimTypes.Name"/>, e-mail and UPN as the
-    /// certificate and JWT handlers map them, and the raw JWT names for a host that does not map
-    /// inbound claims.
-    /// </summary>
-    private static readonly HashSet<string> IdentityClaimTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ClaimTypes.Name, "name",
-        ClaimTypes.Email, "email",
-        ClaimTypes.Upn, "upn",
-        "preferred_username"
-    };
-
-    [LoggerMessage(LogLevel.Warning, "CSR values '{CsrValues}' do not match authenticated identity '{Identity}'")]
-    partial void LogSubjectMismatch(string csrValues, string identity);
 }

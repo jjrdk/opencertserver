@@ -1,5 +1,3 @@
-namespace OpenCertServer.Ca.Tests;
-
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -8,6 +6,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenCertServer.Ca.Utils.Ca;
 using Reqnroll;
 using Xunit;
+
+namespace OpenCertServer.Ca.Tests.Steps;
 
 [Binding]
 public sealed class CertificateRequestPipelineSteps : IDisposable

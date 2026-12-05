@@ -1,10 +1,8 @@
-namespace OpenCertServer.Ca;
-
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using OpenCertServer.Ca.Utils;
-using OpenCertServer.Ca.Utils.Ca;
+
+namespace OpenCertServer.Ca.Utils.Ca;
 
 #pragma warning disable SYSLIB5006 // Native .NET SLH-DSA APIs are experimental.
 

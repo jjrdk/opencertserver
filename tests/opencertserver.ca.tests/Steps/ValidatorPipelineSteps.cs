@@ -1,10 +1,10 @@
-namespace OpenCertServer.Ca.Tests;
-
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using OpenCertServer.Ca.Utils.Ca;
 using Reqnroll;
 using Xunit;
+
+namespace OpenCertServer.Ca.Tests.Steps;
 
 /// <summary>
 /// Step definitions for the phased <see cref="IValidatorPipeline"/> feature (T09). Each scenario builds a pipeline

@@ -282,7 +282,7 @@ public partial class CertificateServerFeatures
     public async Task WhenTheActiveEstCaProfileIsRolledOverToANewKeyAndCertificate()
     {
         var profiles = _server.Services.GetRequiredService<IStoreCaProfiles>();
-        var configuredProfiles = _server.Services.GetRequiredService<StaticCaConfiguration>().Profiles;
+        var configuredProfiles = _server.Services.GetRequiredService<IConfigureCa>().Profiles;
         var profile = await configuredProfiles.GetProfile(GetCurrentProfileName(), CancellationToken.None).ConfigureAwait(false);
         var currentRoot = profile.CertificateChain[0];
         var (privateKey, certificate) = CreateReplacementCaMaterial(currentRoot, profile.CertificateValidity);

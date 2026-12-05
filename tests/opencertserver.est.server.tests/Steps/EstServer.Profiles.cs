@@ -49,6 +49,20 @@ public partial class EstServer
                 X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         });
 
+    [When("a client submits a CSR with a noncritical leaf constraint")]
+    public Task WhenAClientSubmitsACsrWithANoncriticalLeafConstraint() =>
+        SubmitRsaCsrAsync(request =>
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false)));
+
+    [Then("the issued certificate has the server-generated critical leaf constraint")]
+    public void ThenTheIssuedCertificateHasTheServerGeneratedCriticalLeafConstraint()
+    {
+        var extension = Assert.Single(Issued().Extensions.OfType<X509BasicConstraintsExtension>());
+        Assert.True(extension.Critical);
+        Assert.False(extension.CertificateAuthority);
+        Assert.False(extension.HasPathLengthConstraint);
+    }
+
     [Then("the issued certificate carries no certificatePolicies extension")]
     public void ThenTheIssuedCertificateCarriesNoCertificatePoliciesExtension()
     {

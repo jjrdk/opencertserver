@@ -36,7 +36,7 @@ public sealed class RelationalStoreSteps
     private TestServer? _server;
     private ServiceProvider? _reloadedServices;
     private IConfigurationRoot? _configuration;
-    private StaticCaConfiguration? _caConfiguration;
+    private IConfigureCa? _caConfiguration;
     private PersistenceService? _clientPersistence;
     private PlacedOrder? _placedOrder;
     private X509Certificate2? _issuedCertificate;
@@ -222,7 +222,7 @@ public sealed class RelationalStoreSteps
         services.Replace(ServiceDescriptor.Singleton<IAllowedIdentifiersPolicy>(new TestAllowedIdentifiersPolicy()));
     }
 
-    private static StaticCaConfiguration CreateCaConfiguration()
+    private static IConfigureCa CreateCaConfiguration()
     {
         var subject = new X500DistinguishedName("CN=Relational Store Test CA");
         var profile = OpenCertServer.Ca.CertificateAuthority.CreateSelfSignedRsa(

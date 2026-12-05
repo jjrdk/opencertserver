@@ -1,7 +1,7 @@
 namespace OpenCertServer.Mcp.Tests;
 
 using OpenCertServer.Ca.Utils.Ca;
-using OpenCertServer.Mcp.Tests.Support;
+using Support;
 using Tools;
 
 /// <summary>
@@ -46,7 +46,7 @@ public sealed class McpScenarioContext
 
     // The fail-closed CA-operation gate
     // (McpServerConfiguration.EnsureConfigured) is exercised through these fields.
-    public OpenCertServer.Mcp.McpServerOptions? McpConfigurationOptions { get; set; }
+    public McpServerOptions? McpConfigurationOptions { get; set; }
 
     public Exception? McpConfigurationError { get; set; }
 

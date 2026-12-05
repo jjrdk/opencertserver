@@ -25,7 +25,7 @@ public static class OcspHandler
 
         if (HttpMethods.IsPost(context.Request.Method))
         {
-            var config = context.RequestServices.GetRequiredService<StaticCaConfiguration>();
+            var config = context.RequestServices.GetRequiredService<IConfigureCa>();
             if (config.StrictOcspHttpBinding && !string.Equals(context.Request.ContentType, "application/ocsp-request",
                 StringComparison.OrdinalIgnoreCase))
             {

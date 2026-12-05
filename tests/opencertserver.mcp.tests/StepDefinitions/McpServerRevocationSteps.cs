@@ -2,8 +2,8 @@ namespace OpenCertServer.Mcp.Tests.StepDefinitions;
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using OpenCertServer.Mcp.Tests.Support;
-using OpenCertServer.Mcp.Tools;
+using Support;
+using Tools;
 using Reqnroll;
 using Xunit;
 

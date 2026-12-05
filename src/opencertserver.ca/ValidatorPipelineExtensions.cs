@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace OpenCertServer.Ca;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -101,6 +103,15 @@ public static class ValidatorPipelineExtensions
         return services;
     }
 
+    public static IServiceCollection AddCertificateRequestTransformer<
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TTransformer>(
+        this IServiceCollection services)
+        where TTransformer : class, ITransformCertificateRequests
+    {
+        services.AddScoped<ITransformCertificateRequests, TTransformer>();
+        return services;
+    }
+
     /// <summary>
     /// Assemble the <see cref="IValidatorPipeline"/> from all registered <see cref="ValidatorRegistration"/>s, applying
     /// <paramref name="options"/> (phase order, per-validator <c>Enabled</c> / <c>Phase</c> / <c>Order</c>) when
@@ -108,11 +119,11 @@ public static class ValidatorPipelineExtensions
     /// </summary>
     public static IServiceCollection AddValidatorPipeline(
         this IServiceCollection services,
-        ITransformCertificateRequests? transformer = null,
         ValidatorOptions? options = null)
     {
         services.AddScoped<IValidatorPipeline>(sp =>
         {
+            var transformers = sp.GetServices<ITransformCertificateRequests>();
             // The default pipeline is built from the registered request validators (the five historical validators,
             // in registration order) plus any operator-added validators (via AddValidator<T>).
             var registrations = new List<ValidatorRegistration>();
@@ -124,7 +135,7 @@ public static class ValidatorPipelineExtensions
 
             registrations.AddRange(sp.GetServices<ValidatorRegistration>());
             var phaseOrder = options?.Phases ?? ValidatorPipeline.DefaultPhaseOrder;
-            return ValidatorPipeline.Create(phaseOrder, transformer, ApplyOptions(registrations, options));
+            return ValidatorPipeline.Create(phaseOrder, transformers, ApplyOptions(registrations, options));
         });
         return services;
     }
