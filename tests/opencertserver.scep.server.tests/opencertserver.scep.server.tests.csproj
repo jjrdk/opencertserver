@@ -6,7 +6,6 @@
         <OutputType>exe</OutputType>
         <IsTrimmable>false</IsTrimmable>
         <IsAotCompatible>false</IsAotCompatible>
-        <CollectionBehavior>DisableTestParallelization</CollectionBehavior>
     </PropertyGroup>
 
     <ItemGroup>
