@@ -1,3 +1,5 @@
+using Xunit;
+
 namespace OpenCertServer.Scep.Tests.Steps;
 
 using System.Collections.Concurrent;

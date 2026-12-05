@@ -11,6 +11,7 @@ Feature: Certificate server compliance with SCEP (RFC 8894)
         Given the certificate server storage is "in-memory"
         And a certificate server that complies with SCEP (RFC 8894)
         And a SCEP OpenTelemetry listener
+        And another SCEP server emits capabilities and refusal telemetry
         When a client enrolls asking for basicConstraints CA:TRUE and keyCertSign
         Then the server answers FAILURE with failInfo badRequest
         And the SCEP PKIOperation failure metric and trace are recorded
