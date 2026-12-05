@@ -610,6 +610,8 @@ public sealed class RelationalStoresSteps
         var meters = new HashSet<string>(StringComparer.Ordinal);
         var metricTags = new List<KeyValuePair<string, string?>>();
         var activities = new List<(string Source, string Name, int TagCount)>();
+        var collecting = new AsyncLocal<bool>();
+        var telemetryLock = new object();
         using var meterListener = new MeterListener
         {
             InstrumentPublished = (instrument, listener) =>
@@ -624,18 +626,34 @@ public sealed class RelationalStoresSteps
         };
         meterListener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
         {
-            meters.Add(instrument.Meter.Name);
-            foreach (var tag in tags)
+            if (!collecting.Value)
             {
-                metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                return;
+            }
+
+            lock (telemetryLock)
+            {
+                meters.Add(instrument.Meter.Name);
+                foreach (var tag in tags)
+                {
+                    metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                }
             }
         });
         meterListener.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
         {
-            meters.Add(instrument.Meter.Name);
-            foreach (var tag in tags)
+            if (!collecting.Value)
             {
-                metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                return;
+            }
+
+            lock (telemetryLock)
+            {
+                meters.Add(instrument.Meter.Name);
+                foreach (var tag in tags)
+                {
+                    metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                }
             }
         });
         meterListener.Start();
@@ -648,21 +666,66 @@ public sealed class RelationalStoresSteps
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) =>
                 ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
-                activities.Add((activity.Source.Name, activity.OperationName, activity.TagObjects.Count()))
+            {
+                if (!collecting.Value)
+                {
+                    return;
+                }
+
+                lock (telemetryLock)
+                {
+                    activities.Add((activity.Source.Name, activity.OperationName, activity.TagObjects.Count()));
+                }
+            }
         };
         ActivitySource.AddActivityListener(activityListener);
 
-        var nonce = new Nonce(sensitiveNonce);
-        await Nonces.SaveNonceAsync(nonce, TestContext.Current.CancellationToken);
-        Assert.True(await Nonces.TryRemoveNonceAsync(nonce, TestContext.Current.CancellationToken));
+        var startOtherTelemetry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var otherTelemetry = Task.Run(async () =>
+        {
+            await startOtherTelemetry.Task;
+            using var otherMeter = new Meter("opencertserver.data");
+            using var otherSource = new ActivitySource("opencertserver.data");
+            var counter = otherMeter.CreateCounter<long>("other.operations");
+            var duration = otherMeter.CreateHistogram<double>("other.duration");
+            for (var i = 0; i < 100; i++)
+            {
+                counter.Add(1, new KeyValuePair<string, object?>("other", "value"));
+                duration.Record(1, new KeyValuePair<string, object?>("other", "value"));
+                using var activity = otherSource.StartActivity("other.operation");
+                activity?.SetTag("other", "value");
+                await Task.Yield();
+            }
+        });
 
-        Assert.Contains("opencertserver.data", meters);
-        Assert.Contains(meters, meter => meter is "opencertserver.data.postgresql" or "opencertserver.data.mssql");
-        Assert.Contains(activities, activity => activity.Source == "opencertserver.data");
-        Assert.Contains(activities, activity => activity.Source != "opencertserver.data");
-        Assert.All(metricTags, tag => Assert.Equal("operation", tag.Key));
-        Assert.DoesNotContain(metricTags, tag => tag.Value?.Contains(sensitiveNonce, StringComparison.Ordinal) == true);
-        Assert.All(activities, activity => Assert.Equal(0, activity.TagCount));
+        collecting.Value = true;
+        try
+        {
+            startOtherTelemetry.SetResult();
+            var nonce = new Nonce(sensitiveNonce);
+            await Nonces.SaveNonceAsync(nonce, TestContext.Current.CancellationToken);
+            Assert.True(await Nonces.TryRemoveNonceAsync(nonce, TestContext.Current.CancellationToken));
+            await otherTelemetry;
+        }
+        finally
+        {
+            collecting.Value = false;
+        }
+
+        lock (telemetryLock)
+        {
+            Assert.Contains("opencertserver.data", meters);
+            Assert.Contains(meters, meter => meter is "opencertserver.data.postgresql" or "opencertserver.data.mssql");
+            Assert.Contains(activities, activity => activity.Source == "opencertserver.data" && activity.Name == "nonce.save");
+            Assert.Contains(activities, activity => activity.Source == "opencertserver.data" && activity.Name == "nonce.consume");
+            Assert.Contains(activities, activity => activity.Source != "opencertserver.data" && activity.Name == "save_nonce");
+            Assert.Contains(activities, activity => activity.Source != "opencertserver.data" && activity.Name == "consume_nonce");
+            Assert.DoesNotContain(activities, activity => activity.Name == "other.operation");
+            Assert.NotEmpty(metricTags);
+            Assert.All(metricTags, tag => Assert.Equal("operation", tag.Key));
+            Assert.DoesNotContain(metricTags, tag => tag.Value?.Contains(sensitiveNonce, StringComparison.Ordinal) == true);
+            Assert.All(activities, activity => Assert.Equal(0, activity.TagCount));
+        }
     }
 
     [Then("omitting relational registration preserves the existing stores")]

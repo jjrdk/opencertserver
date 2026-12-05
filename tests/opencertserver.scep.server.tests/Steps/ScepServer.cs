@@ -28,6 +28,8 @@ public sealed class ScepServer : IDisposable
 {
     private const string Challenge = "geheim";
     private const string Subject = "CN=Testgeraet, O=entra-vpn";
+    // MeterListener and ActivityListener are process-wide; attribute events to the test host handling them.
+    private static readonly AsyncLocal<ScepServer?> TelemetryServer = new();
 
     private IHost _host = null!;
     private ScepTestClient _client = null!;
@@ -76,6 +78,11 @@ public sealed class ScepServer : IDisposable
         };
         _meterListener.SetMeasurementEventCallback<long>((instrument, measurement, tags, _) =>
         {
+            if (TelemetryServer.Value != this)
+            {
+                return;
+            }
+
             if (!tags.IsEmpty)
             {
                 Interlocked.Exchange(ref _hasTelemetryTags, 1);
@@ -89,7 +96,7 @@ public sealed class ScepServer : IDisposable
         });
         _meterListener.SetMeasurementEventCallback<double>((_, _, tags, _) =>
         {
-            if (!tags.IsEmpty)
+            if (TelemetryServer.Value == this && !tags.IsEmpty)
             {
                 Interlocked.Exchange(ref _hasTelemetryTags, 1);
             }
@@ -102,6 +109,11 @@ public sealed class ScepServer : IDisposable
             Sample = static (ref _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
             {
+                if (TelemetryServer.Value != this)
+                {
+                    return;
+                }
+
                 lock (_telemetryActivities)
                 {
                     _telemetryActivities.Add((activity.OperationName, activity.TagObjects.Count(), activity.Status));
@@ -109,6 +121,26 @@ public sealed class ScepServer : IDisposable
             }
         };
         ActivitySource.AddActivityListener(_activityListener);
+    }
+
+    [Given("another SCEP server emits capabilities and refusal telemetry")]
+    public async Task GivenAnotherServerEmitsTelemetry()
+    {
+        using var other = new ScepServer(_scenarioContext);
+        await other.GivenACertificateServer().ConfigureAwait(false);
+        await other.WhenCaps().ConfigureAwait(false);
+        await other.WhenEnrollAsCa().ConfigureAwait(false);
+        other.ThenFailureBadRequest();
+
+        lock (_telemetryCounters)
+        {
+            Assert.Empty(_telemetryCounters);
+        }
+
+        lock (_telemetryActivities)
+        {
+            Assert.Empty(_telemetryActivities);
+        }
     }
 
     [Given("a certificate server with SCEP but no challenge validator")]
@@ -229,10 +261,25 @@ public sealed class ScepServer : IDisposable
                         ? services.AddScepServer(options, new SharedSecretChallengeValidator(Challenge))
                         : services.AddScepServer(options);
                 })
-                .Configure(app => app
-                    .UseRouting()
-                    .UseAuthorization()
-                    .UseEndpoints(e => e.MapScepServer())))
+                .Configure(app =>
+                {
+                    app.Use(async (context, next) =>
+                    {
+                        var previous = TelemetryServer.Value;
+                        TelemetryServer.Value = this;
+                        try
+                        {
+                            await next(context).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            TelemetryServer.Value = previous;
+                        }
+                    });
+                    app.UseRouting()
+                        .UseAuthorization()
+                        .UseEndpoints(e => e.MapScepServer());
+                }))
             .Build();
         await storage.SeedProfilesAsync(_host.Services, CancellationToken.None).ConfigureAwait(false);
         await _host.StartAsync().ConfigureAwait(false);
@@ -342,9 +389,8 @@ public sealed class ScepServer : IDisposable
     {
         lock (_telemetryCounters)
         {
-            Assert.True(
-                _telemetryCounters.TryGetValue("opencertserver.scep.getcacaps.requests", out var count) && count > 0,
-                "Expected the SCEP GetCACaps request counter to increase.");
+            Assert.True(_telemetryCounters.TryGetValue("opencertserver.scep.getcacaps.requests", out var count));
+            Assert.Equal(1, count);
         }
 
         Assert.Equal(0, Volatile.Read(ref _hasTelemetryTags));
@@ -360,9 +406,8 @@ public sealed class ScepServer : IDisposable
     {
         lock (_telemetryCounters)
         {
-            Assert.True(
-                _telemetryCounters.TryGetValue("opencertserver.scep.pkioperation.failures", out var count) && count > 0,
-                "Expected the SCEP PKIOperation failure counter to increase.");
+            Assert.True(_telemetryCounters.TryGetValue("opencertserver.scep.pkioperation.failures", out var count));
+            Assert.Equal(1, count);
         }
 
         Assert.Equal(0, Volatile.Read(ref _hasTelemetryTags));
