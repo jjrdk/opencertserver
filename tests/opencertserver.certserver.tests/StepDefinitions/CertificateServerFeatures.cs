@@ -126,6 +126,7 @@ public partial class CertificateServerFeatures
                     strictOcspHttpBinding: _strictOcspHttpBinding,
                     ocspFreshnessWindow: _ocspFreshnessWindow,
                     allowPublicEnrollment: _enablePublicRa)
+                .AddSingleton<TestCsrAttributesHostConfiguration>()
                 .AddEstServer<TestCsrAttributesLoader>()
                 .AddSingleton<TestManualAuthorizationStrategy>()
                 .Replace(ServiceDescriptor.Singleton<Est.Server.Handlers.IManualAuthorizationStrategy>(sp =>

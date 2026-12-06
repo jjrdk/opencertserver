@@ -1,3 +1,5 @@
+using Xunit;
+
 using OpenCertServer.Ca.Utils.Ca;
 
 namespace OpenCertServer.Scep.Tests.Steps;

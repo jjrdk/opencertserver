@@ -59,6 +59,10 @@ public partial class CertificateServerFeatures
     private const string SmimeCapabilitiesHeader = "X-Est-Smime-Capabilities";
     private const string SymmetricDecryptKeyIdentifierHeader = "X-Est-Decrypt-Key-Identifier";
     private const string AsymmetricDecryptKeyIdentifierHeader = "X-Est-Asymmetric-Decrypt-Key-Identifier";
+    private (HttpStatusCode FirstAvailable, HttpStatusCode SecondUnavailable,
+        HttpStatusCode FirstUnavailable, HttpStatusCode SecondAvailable) _csrAttributesHostStatuses;
+    private TestCsrAttributesHostConfiguration CsrAttributesConfiguration =>
+        _server.Services.GetRequiredService<TestCsrAttributesHostConfiguration>();
 
     private EstConformanceState ConformanceState
     {
@@ -85,13 +89,6 @@ public partial class CertificateServerFeatures
     public void ResetEstConformanceState()
     {
         _scenarioContext.Remove(nameof(EstConformanceState));
-        TestCsrAttributesLoaderConfiguration.Reset();
-    }
-
-    [AfterScenario("@est")]
-    public void CleanupEstConformanceState()
-    {
-        TestCsrAttributesLoaderConfiguration.Reset();
     }
 
     [Given("the EST server is configured with an additional CA label")]
@@ -220,7 +217,7 @@ public partial class CertificateServerFeatures
         ConformanceState.Operation = operation;
         if (string.Equals(operation, "/csrattrs", StringComparison.Ordinal))
         {
-            TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+            CsrAttributesConfiguration.SetFactory((_, _, _) =>
                 Task.FromResult(CsrAttributesResponse.FromTemplate(CreateDefaultCsrTemplate())));
             await SendRequestAsync(HttpMethod.Get, BuildOperationPath(operation),
                 authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);
@@ -550,15 +547,60 @@ public partial class CertificateServerFeatures
     [When("locally configured policy provides CSR attributes for the authenticated EST client")]
     public async Task WhenLocallyConfiguredPolicyProvidesCsrAttributesForTheAuthenticatedEstClient()
     {
-        TestCsrAttributesLoaderConfiguration.Reset();
+        CsrAttributesConfiguration.Reset();
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
             authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);
+    }
+
+    [When("two certificate servers use different CSR attributes policies concurrently")]
+    public async Task WhenTwoCertificateServersUseDifferentCsrAttributesPoliciesConcurrently()
+    {
+        CsrAttributesConfiguration.Reset();
+        var other = new CertificateServerFeatures(_scenarioContext);
+        try
+        {
+            await other.GivenACertificateServer().ConfigureAwait(false);
+            other.CsrAttributesConfiguration.SetFactory((_, _, _) =>
+                Task.FromResult(CsrAttributesResponse.Unavailable()));
+
+            using var availableClient = _server.CreateClient();
+            using var unavailableClient = other._server.CreateClient();
+            var requests = await Task.WhenAll(
+                availableClient.GetAsync("/.well-known/est/csrattrs"),
+                unavailableClient.GetAsync("/.well-known/est/csrattrs")).ConfigureAwait(false);
+            using var available = requests[0];
+            using var unavailable = requests[1];
+
+            CsrAttributesConfiguration.SetFactory((_, _, _) =>
+                Task.FromResult(CsrAttributesResponse.Unavailable()));
+            other.CsrAttributesConfiguration.Reset();
+            var reversedRequests = await Task.WhenAll(
+                availableClient.GetAsync("/.well-known/est/csrattrs"),
+                unavailableClient.GetAsync("/.well-known/est/csrattrs")).ConfigureAwait(false);
+            using var firstUnavailable = reversedRequests[0];
+            using var secondAvailable = reversedRequests[1];
+            _csrAttributesHostStatuses = (available.StatusCode, unavailable.StatusCode,
+                firstUnavailable.StatusCode, secondAvailable.StatusCode);
+        }
+        finally
+        {
+            await other.StopCertificateServer().ConfigureAwait(false);
+        }
+    }
+
+    [Then("each certificate server returns its own CSR attributes policy")]
+    public void ThenEachCertificateServerReturnsItsOwnCsrAttributesPolicy()
+    {
+        Assert.Equal(HttpStatusCode.OK, _csrAttributesHostStatuses.FirstAvailable);
+        Assert.Contains(_csrAttributesHostStatuses.SecondUnavailable, new[] { HttpStatusCode.NoContent, HttpStatusCode.NotFound });
+        Assert.Contains(_csrAttributesHostStatuses.FirstUnavailable, new[] { HttpStatusCode.NoContent, HttpStatusCode.NotFound });
+        Assert.Equal(HttpStatusCode.OK, _csrAttributesHostStatuses.SecondAvailable);
     }
 
     [When("CSR attributes are unavailable")]
     public async Task WhenCsrAttributesAreUnavailable()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.Unavailable()));
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
             authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);
@@ -567,7 +609,7 @@ public partial class CertificateServerFeatures
     [When("the EST server returns CSR attributes")]
     public async Task WhenTheEstServerReturnsCsrAttributes()
     {
-        TestCsrAttributesLoaderConfiguration.Reset();
+        CsrAttributesConfiguration.Reset();
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
             authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);
         ParseCsrAttributesIfPossible();
@@ -591,7 +633,7 @@ public partial class CertificateServerFeatures
     [When("the EST server has no specific additional CSR information to request")]
     public async Task WhenTheEstServerHasNoSpecificAdditionalCsrInformationToRequest()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.Unavailable()));
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
             authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);
@@ -600,7 +642,7 @@ public partial class CertificateServerFeatures
     [When("the CA requires a particular cryptographic algorithm or signature scheme")]
     public async Task WhenTheCaRequiresAParticularCryptographicAlgorithmOrSignatureScheme()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.FromTemplate(CreateKeyConstrainedTemplate())));
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
             authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);
@@ -611,7 +653,7 @@ public partial class CertificateServerFeatures
     [When("the EST server requires linking identity and proof-of-possession")]
     public async Task WhenTheEstServerRequiresLinkingIdentityAndProofOfPossession()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.Available(new CsrAttributes(
                 objectIdentifiers: [Oids.ChallengePassword.InitializeOid(Oids.ChallengePasswordFriendlyName)],
                 templates: [CreateKeyConstrainedTemplate()]))));
@@ -629,7 +671,7 @@ public partial class CertificateServerFeatures
     [When("the EST server encodes extension requirements using the original RFC 7030 CSR attributes format")]
     public async Task WhenTheEstServerEncodesExtensionRequirementsUsingTheOriginalRfc7030CsrAttributesFormat()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.Available(new CsrAttributes(
                 attributes: [CreateLegacyExtensionRequestAttribute()]))));
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
@@ -646,7 +688,7 @@ public partial class CertificateServerFeatures
     [When("the EST server needs to interoperate with legacy and updated clients")]
     public async Task WhenTheEstServerNeedsToInteroperateWithLegacyAndUpdatedClients()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.Available(new CsrAttributes(
                 objectIdentifiers: [Oids.ChallengePassword.InitializeOid(Oids.ChallengePasswordFriendlyName)],
                 attributes: [CreateLegacyExtensionRequestAttribute()],
@@ -670,7 +712,7 @@ public partial class CertificateServerFeatures
     [When("the EST server returns a CertificationRequestInfoTemplate")]
     public async Task WhenTheEstServerReturnsACertificationRequestInfoTemplate()
     {
-        TestCsrAttributesLoaderConfiguration.SetFactory((_, _, _) =>
+        CsrAttributesConfiguration.SetFactory((_, _, _) =>
             Task.FromResult(CsrAttributesResponse.FromTemplate(CreateSubjectAndKeyTemplateWithAttributes())));
         await SendRequestAsync(HttpMethod.Get, BuildOperationPath("/csrattrs"),
             authHeader: new AuthenticationHeaderValue("Bearer", "valid-jwt")).ConfigureAwait(false);

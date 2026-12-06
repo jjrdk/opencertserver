@@ -4,12 +4,9 @@ using System.Threading.Tasks;
 using Reqnroll;
 
 /// <summary>
-/// Reqnroll hooks that spin up a single IBM TPM2 simulator container for the entire
-/// feature and share it across all scenarios.  Persistent TPM handles are idempotent
-/// (<c>EnsureRsaKey</c>/<c>EnsureEcDsaKey</c> are no-ops if the key already exists),
-/// so scenarios do not interfere with each other even when they use the same handles.
-/// Using one container instead of one-per-scenario cuts total container lifecycle overhead
-/// from O(n) to O(1) and keeps the feature runtime well under five minutes.
+/// Reqnroll hooks that own a simulator container per feature context.
+/// Parallel execution can create multiple contexts for the same feature; those contexts
+/// use separate containers but share the process-owned image.
 /// </summary>
 [Binding]
 public sealed class TpmContainerHooks
@@ -24,8 +21,7 @@ public sealed class TpmContainerHooks
     }
 
     /// <summary>
-    /// Starts one simulator container for the whole feature.  Subsequent calls within the
-    /// same feature reuse the existing container via <see cref="FeatureContext"/>.
+    /// Starts a simulator container owned by this <see cref="FeatureContext"/>.
     /// </summary>
     [BeforeFeature(Order = 0)]
     public static async Task StartTpmSimulatorForFeatureAsync(FeatureContext featureContext)
@@ -55,4 +51,3 @@ public sealed class TpmContainerHooks
         }
     }
 }
-

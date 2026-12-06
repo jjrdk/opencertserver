@@ -1,3 +1,4 @@
+using DotNet.Testcontainers.Images;
 using DotNet.Testcontainers.Networks;
 using Testcontainers.MsSql;
 using Testcontainers.PostgreSql;
@@ -22,19 +23,16 @@ internal sealed class RelationalTestDatabase(string database) : IAsyncDisposable
     public string ConnectionString { get; private set; } = null!;
 
     /// <summary>The network alias the database is reachable by from containers on its network.</summary>
-    public string Alias { get; } = "db";
+    private const string Alias = "db";
 
     /// <summary>The connection string a sibling container on the database's network uses (host = <see cref="Alias"/>).</summary>
     public string NetworkConnectionString { get; private set; } = null!;
-
-    /// <summary>The running database container, for attaching a sibling container to its network.</summary>
-    public IContainer Container => _container!;
 
     /// <summary>The network the database lives on, or null when it runs on Testcontainers' default network.</summary>
     public INetwork? Network { get; private set; }
 
     /// <summary>The fixed database name the appliance and the queries target.</summary>
-    public string DatabaseName { get; } = "store_tests";
+    private const string DatabaseName = "store_tests";
 
     public IServiceCollection RegisterProvider(IServiceCollection services) => database switch
     {
@@ -57,7 +55,8 @@ internal sealed class RelationalTestDatabase(string database) : IAsyncDisposable
                     var builder = new PostgreSqlBuilder("postgres:alpine")
                         .WithUsername("postgres")
                         .WithPassword(password)
-                        .WithDatabase(DatabaseName);
+                        .WithDatabase(DatabaseName)
+                        .WithImagePullPolicy(PullPolicy.Missing);
                     if (network is not null)
                     {
                         builder = builder.WithNetwork(network).WithNetworkAliases(Alias);
@@ -85,7 +84,8 @@ internal sealed class RelationalTestDatabase(string database) : IAsyncDisposable
                     // The module configures MSSQL_SA_PASSWORD and its sqlcmd readiness probe from WithPassword;
                     // overriding the env var or wait strategy makes the probe log in with the wrong password.
                     var builder = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
-                        .WithPassword(password);
+                        .WithPassword(password)
+                        .WithImagePullPolicy(PullPolicy.Missing);
                     if (network is not null)
                     {
                         builder = builder.WithNetwork(network).WithNetworkAliases(Alias);

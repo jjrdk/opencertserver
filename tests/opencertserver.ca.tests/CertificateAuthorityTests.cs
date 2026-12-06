@@ -102,6 +102,8 @@ public sealed class CertificateAuthorityTests : IDisposable
         var instruments = new HashSet<string>(StringComparer.Ordinal);
         var metricTags = new List<KeyValuePair<string, string?>>();
         var activities = new List<Activity>();
+        var collecting = new AsyncLocal<bool>();
+        var telemetryLock = new object();
         var meterListener = new MeterListener
         {
             InstrumentPublished = (instrument, listener) =>
@@ -115,18 +117,34 @@ public sealed class CertificateAuthorityTests : IDisposable
         using var _ = meterListener;
         meterListener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
         {
-            instruments.Add(instrument.Name);
-            foreach (var tag in tags)
+            if (!collecting.Value)
             {
-                metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                return;
+            }
+
+            lock (telemetryLock)
+            {
+                instruments.Add(instrument.Name);
+                foreach (var tag in tags)
+                {
+                    metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                }
             }
         });
         meterListener.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
         {
-            instruments.Add(instrument.Name);
-            foreach (var tag in tags)
+            if (!collecting.Value)
             {
-                metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                return;
+            }
+
+            lock (telemetryLock)
+            {
+                instruments.Add(instrument.Name);
+                foreach (var tag in tags)
+                {
+                    metricTags.Add(new KeyValuePair<string, string?>(tag.Key, tag.Value?.ToString()));
+                }
             }
         });
         meterListener.Start();
@@ -136,19 +154,59 @@ public sealed class CertificateAuthorityTests : IDisposable
             ShouldListenTo = source => source.Name == "opencertserver.ca.core",
             Sample = static (ref _) =>
                 ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add
+            ActivityStopped = activity =>
+            {
+                if (collecting.Value)
+                {
+                    lock (telemetryLock)
+                    {
+                        activities.Add(activity);
+                    }
+                }
+            }
         };
         ActivitySource.AddActivityListener(activityListener);
 
+        var startOtherTelemetry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var otherTelemetry = Task.Run(async () =>
+        {
+            await startOtherTelemetry.Task;
+            using var meter = new Meter("opencertserver.ca.core");
+            using var source = new ActivitySource("opencertserver.ca.core");
+            var counter = meter.CreateCounter<long>("other.operations");
+            var duration = meter.CreateHistogram<double>("other.duration");
+            for (var i = 0; i < 100; i++)
+            {
+                counter.Add(1, new KeyValuePair<string, object?>("other", "value"));
+                duration.Record(1, new KeyValuePair<string, object?>("other", "value"));
+                using var activity = source.StartActivity("other.operation");
+                activity?.SetTag("other", "value");
+                await Task.Yield();
+            }
+        }, TestContext.Current.CancellationToken);
+
         using var rsa = RSA.Create(2048);
         var request = CreateCertificateRequest(rsa);
-        var result = await _authority.SignCertificateRequestPem(
-            request.ToPkcs10Pem(),
-            cancellationToken: TestContext.Current.CancellationToken);
+        SignCertificateResponse result;
+        collecting.Value = true;
+        try
+        {
+            startOtherTelemetry.SetResult();
+            result = await _authority.SignCertificateRequestPem(
+                request.ToPkcs10Pem(),
+                cancellationToken: TestContext.Current.CancellationToken);
+            await otherTelemetry;
+        }
+        finally
+        {
+            collecting.Value = false;
+        }
 
         Assert.IsType<SignCertificateResponse.Success>(result);
         Assert.Contains(activities, activity => activity.OperationName == "sign_certificate_pem");
         Assert.Contains(activities, activity => activity.OperationName == "sign_certificate");
+        Assert.DoesNotContain(activities, activity => activity.OperationName == "other.operation");
+        Assert.DoesNotContain("other.operations", instruments);
         Assert.All(activities, activity => Assert.Empty(activity.TagObjects));
         Assert.NotEmpty(metricTags);
         Assert.Contains("opencertserver.ca.core.operations", instruments);

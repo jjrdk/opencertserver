@@ -26,10 +26,24 @@ This produces the `opencert` CLI, the `certserver` HTTP server, and the NuGet pa
 
 ### Run the tests
 
-The tests target .NET 10 and require its runtime as well as an SDK. SDK roll-forward
-in `global.json` does not install the .NET 10 runtime or allow tests to run on a newer
-runtime automatically. Check `dotnet --list-runtimes` if test executables cannot start.
+The tests target .NET 10 and .NET 11 and require both runtimes as well as an SDK.
+SDK roll-forward in `global.json` does not install missing runtimes or allow tests
+to run on a newer runtime automatically. Check `dotnet --list-runtimes` if test executables cannot start.
 Docker must also be running for the relational and IQ scenarios.
+
+On Windows, Docker must use **Linux containers**: the PostgreSQL, SQL Server and
+IQ client images cannot run on a Windows Docker daemon. Locally, select Linux
+containers in Docker Desktop before running the tests.
+
+The [CI workflow](../.github/workflows/github.yml) uses `windows-2025` with
+Ubuntu 24.04 in WSL2 to host Linux Docker. Build and test commands still run
+**natively on Windows**, not inside WSL. The setup script exposes the Docker API
+only on loopback (`DOCKER_HOST=tcp://127.0.0.1:2375`) and sets
+`TESTCONTAINERS_HOST_OVERRIDE` to the WSL VM's IPv4 address for published ports.
+CI checks the daemon's OS and an HTTP container's published port before running
+the unfiltered suite. Both .NET 10 and .NET 11 SDKs/runtimes are installed for the
+multi-targeted tests. The WSL setup is intended only for ephemeral hosted runners;
+it replaces their `.wslconfig` and requires WSL2/nested virtualization.
 
 ```sh
 dotnet test
