@@ -19,7 +19,13 @@ vmIdleTimeout=-1
 
 Invoke-Wsl --set-default-version 2
 Invoke-Wsl --install --distribution $distribution --web-download --no-launch
-Invoke-Wsl --set-version $distribution 2
+# New distributions inherit the default version. Re-running --set-version on
+# an already-WSL 2 distribution can fail while attempting a needless conversion.
+$distributions = (Invoke-Wsl --list --verbose) -replace "`0", ''
+$distributionPattern = '^\s*\*?\s*' + [regex]::Escape($distribution) + '\s+.*\s+2\s*$'
+if (-not ($distributions | Where-Object { $_ -match $distributionPattern })) {
+    throw "Expected $distribution to use WSL 2. Installed distributions:`n$($distributions -join "`n")"
+}
 Invoke-Wsl --distribution $distribution --user root -- bash -lc 'apt-get update -qq && apt-get install -y --no-install-recommends docker.io && if [ "$(cat /proc/1/comm)" = systemd ]; then systemctl stop docker.socket docker.service; else service docker stop; fi'
 
 # Keep a foreground WSL process alive across Actions steps. Docker's API is
