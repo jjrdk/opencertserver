@@ -742,6 +742,12 @@ Unified EST conformance requirements from RFC 7030 as updated by RFC 8951 and RF
 
     Rule: CSR attributes using /csrattrs
 
+        Scenario: CSR attributes configuration is isolated between concurrent certificate servers
+            Given the certificate server storage is "in-memory"
+            And a certificate server
+            When two certificate servers use different CSR attributes policies concurrently
+            Then each certificate server returns its own CSR attributes policy
+
         Scenario Outline: RFC 7030 Sections 4.5 and 4.5.1 define the /csrattrs request and its authentication expectations
             Given the certificate server storage is "<Storage>"
             And a certificate server
@@ -949,4 +955,3 @@ Unified EST conformance requirements from RFC 7030 as updated by RFC 8951 and RF
               | in-memory  |
               | postgresql |
               | mssql      |
-
