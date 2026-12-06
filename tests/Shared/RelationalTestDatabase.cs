@@ -1,3 +1,4 @@
+using DotNet.Testcontainers.Images;
 using DotNet.Testcontainers.Networks;
 using Testcontainers.MsSql;
 using Testcontainers.PostgreSql;
@@ -57,7 +58,8 @@ internal sealed class RelationalTestDatabase(string database) : IAsyncDisposable
                     var builder = new PostgreSqlBuilder("postgres:alpine")
                         .WithUsername("postgres")
                         .WithPassword(password)
-                        .WithDatabase(DatabaseName);
+                        .WithDatabase(DatabaseName)
+                        .WithImagePullPolicy(PullPolicy.Missing);
                     if (network is not null)
                     {
                         builder = builder.WithNetwork(network).WithNetworkAliases(Alias);
@@ -85,7 +87,8 @@ internal sealed class RelationalTestDatabase(string database) : IAsyncDisposable
                     // The module configures MSSQL_SA_PASSWORD and its sqlcmd readiness probe from WithPassword;
                     // overriding the env var or wait strategy makes the probe log in with the wrong password.
                     var builder = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
-                        .WithPassword(password);
+                        .WithPassword(password)
+                        .WithImagePullPolicy(PullPolicy.Missing);
                     if (network is not null)
                     {
                         builder = builder.WithNetwork(network).WithNetworkAliases(Alias);
