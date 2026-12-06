@@ -350,6 +350,8 @@ public sealed class IntuneChallenge : IDisposable
     /// <summary>Stands for a certificate store or database that cannot be reached: it throws.</summary>
     private sealed class FailingStore : IValidateCertificateRequests<PreIssuingContext>
     {
+        public uint ValidationOrder => 1000;
+
         public const string Message = "Failed to connect to 10.20.30.40:5432";
 
         public Task<ValidationResult> Validate(PreIssuingContext context, CancellationToken cancellationToken = default) =>

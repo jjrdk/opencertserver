@@ -8,7 +8,7 @@ namespace OpenCertServer.Ca.Utils.Ca;
 /// <para>
 /// A <see cref="ValidationResult.ShortCircuit"/> rejection stops the pipeline immediately; a non-short-circuiting
 /// rejection (aggregate mode, e.g. the historical request validators) is recorded and the pipeline continues, so all
-/// validators run and their errors are joined — preserving the pre-pipeline behaviour.
+/// validators run and their errors are joined — preserving the pre-pipeline behavior.
 /// </para>
 ///
 /// Hook points: <c>BeforeIssue</c> = <see cref="RunPre"/> (the pre-sign phases), the <see cref="ValidatorPhase.PreSign"/>

@@ -1,10 +1,10 @@
-namespace OpenCertServer.Ca.Tests;
-
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using OpenCertServer.Ca.Utils.Ca;
 using Reqnroll;
 using Xunit;
+
+namespace OpenCertServer.Ca.Tests.Steps;
 
 /// <summary>
 /// Step definitions for the phased <see cref="IValidatorPipeline"/> feature (T09). Each scenario builds a pipeline
@@ -160,14 +160,10 @@ public sealed partial class ValidatorPipelineSteps
 
     private ValidatorPipeline BuildPipeline()
     {
-        var registrations = new List<ValidatorRegistration>(_validators.Count);
-        for (var i = 0; i < _validators.Count; i++)
-        {
-            var validator = _validators[i];
-            registrations.Add(new ValidatorRegistration(validator.Phase.ToString(), validator.Phase, i, validator));
-        }
+        var registrations = _validators.Select(validator =>
+            new ValidatorRegistration(validator.Phase.ToString(), validator.Phase, validator)).ToArray();
 
-        return ValidatorPipeline.Create(null, registrations.ToArray());
+        return ValidatorPipeline.Create(null, registrations);
     }
 
     private void AddValidator(
@@ -211,6 +207,8 @@ public sealed partial class ValidatorPipelineSteps
             _annotation = annotation;
             _onRun = onRun;
         }
+
+        public uint ValidationOrder => 1000;
 
         public ValidatorPhase Phase => _phase;
 

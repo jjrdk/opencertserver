@@ -10,20 +10,23 @@ public sealed class ValidatorPipeline : IValidatorPipeline
     // The canonical, fixed phase order. Kept as a constant so it is AOT-safe (no Enum.GetValues reflection).
     public static readonly IReadOnlyList<ValidatorPhase> DefaultPhaseOrder =
     [
-        ValidatorPhase.Approval, ValidatorPhase.Data, ValidatorPhase.Issuance, ValidatorPhase.PreSign,
+        ValidatorPhase.Approval,
+        ValidatorPhase.Data,
+        ValidatorPhase.Issuance,
+        ValidatorPhase.PreSign,
         ValidatorPhase.Post
     ];
 
     private readonly Dictionary<ValidatorPhase, List<ValidatorRegistration>> _byPhase;
     private readonly IReadOnlyList<ValidatorPhase> _phaseOrder;
-    private readonly ITransformCertificateRequests _transformer;
+    private readonly CompositeRequestTransformer _transformer;
 
     private ValidatorPipeline(
         IReadOnlyList<ValidatorPhase> phaseOrder,
-        ITransformCertificateRequests? transformer = null,
+        IEnumerable<ITransformCertificateRequests>? transformers = null,
         params ValidatorRegistration[] registrations)
     {
-        _transformer = transformer ?? NullTransformer.Instance;
+        _transformer = new CompositeRequestTransformer(transformers ?? []);
         _phaseOrder = phaseOrder.Count > 0 ? phaseOrder : DefaultPhaseOrder;
         _byPhase = new();
         foreach (var registration in registrations)
@@ -39,22 +42,22 @@ public sealed class ValidatorPipeline : IValidatorPipeline
 
         foreach (var validators in _byPhase.Values)
         {
-            validators.Sort((a, b) => a.Order.CompareTo(b.Order));
+            validators.Sort((a, b) => a.Validator.ValidationOrder.CompareTo(b.Validator.ValidationOrder));
         }
     }
 
     /// <summary>Build a pipeline from registrations, using the default (fixed) phase order.</summary>
     public static ValidatorPipeline Create(
-        ITransformCertificateRequests? transformer = null,
+        IEnumerable<ITransformCertificateRequests>? transformers = null,
         params ValidatorRegistration[] registrations) =>
-        new(DefaultPhaseOrder, transformer, registrations);
+        new(DefaultPhaseOrder, transformers, registrations);
 
     /// <summary>Build a pipeline from registrations, using an explicit phase order (config <c>Validators__Phases</c>).</summary>
     public static ValidatorPipeline Create(
         IReadOnlyList<ValidatorPhase> phaseOrder,
-        ITransformCertificateRequests? transformer = null,
+        IEnumerable<ITransformCertificateRequests>? transformers = null,
         params ValidatorRegistration[] registrations) =>
-        new(phaseOrder, transformer, registrations);
+        new(phaseOrder, transformers, registrations);
 
     /// <summary>
     /// Build registrations for the historical request validators. They run in the
@@ -64,26 +67,19 @@ public sealed class ValidatorPipeline : IValidatorPipeline
     public static IEnumerable<ValidatorRegistration> FromCertificateRequestRegistrations(
         params IValidateCertificateRequests[] validators)
     {
-        var registrations = new List<ValidatorRegistration>(validators.Length);
-        for (var i = 0; i < validators.Length; i++)
-        {
-            var validator = validators[i];
-            var name = validator.GetType().Name;
-            registrations.Add(new ValidatorRegistration(
-                name,
-                ValidatorPhase.Issuance,
-                i,
-                validator));
-        }
-
-        return registrations;
+        return from validator in validators
+               let name = validator.GetType().Name
+               select new ValidatorRegistration(
+                   name,
+                   ValidatorPhase.Issuance,
+                   validator);
     }
 
     /// <summary>Build a default pipeline from a set of legacy <see cref="IValidateCertificateRequests"/> validators.</summary>
     public static ValidatorPipeline FromCertificateRequestValidators(
-        ITransformCertificateRequests? transformer = null,
+        IEnumerable<ITransformCertificateRequests>? transformers = null,
         params IValidateCertificateRequests[] validators) =>
-        Create(transformer, [.. FromCertificateRequestRegistrations(validators)]);
+        Create(transformers, [.. FromCertificateRequestRegistrations(validators)]);
 
     /// <summary>Run a single set of phases, recording rejections and annotations.</summary>
     private async Task<ValidatorPipelineResult> RunPhases(
@@ -100,7 +96,7 @@ public sealed class ValidatorPipeline : IValidatorPipeline
                 continue;
             }
 
-            foreach (var (name, _, _, validator) in validators.OrderBy(x => x.Order))
+            foreach (var (name, _, validator) in validators)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var result = await validator.Validate(context, cancellationToken).ConfigureAwait(false);
@@ -140,10 +136,10 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         }
 
         return ValidatorPipelineResult.From(context.RequestId, context switch
-        {
-            IssuingContext pre => pre.OriginalRequest,
-            _ => null
-        },
+            {
+                IssuingContext pre => pre.OriginalRequest,
+                _ => null
+            },
             reasons,
             context.Annotations);
     }
@@ -177,20 +173,36 @@ public sealed class ValidatorPipeline : IValidatorPipeline
         CancellationToken cancellationToken = default) =>
         RunPhases(context, [ValidatorPhase.Revocation], cancellationToken);
 
-    private class NullTransformer : ITransformCertificateRequests
+    private class CompositeRequestTransformer : ITransformCertificateRequests
     {
-        private NullTransformer()
+        public uint TransformationOrder => 1;
+
+        private readonly IReadOnlyList<ITransformCertificateRequests> _transformers;
+
+        public CompositeRequestTransformer(params IEnumerable<ITransformCertificateRequests> transformers)
         {
+            _transformers = [.. transformers.OrderBy(x => x.TransformationOrder)];
         }
 
-        internal static readonly NullTransformer Instance = new();
-
-        public Task<TransformResult> Transform(
+        public async Task<TransformResult> Transform(
             TransformContext context,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(
-                TransformResult.Passed(
-                    context.RequestId,
-                    context.Request));
+            CancellationToken cancellationToken)
+        {
+            var request = context.Request;
+            foreach (var transformer in _transformers)
+            {
+                var result = await transformer.Transform(
+                    new TransformContext(context.RequestId, request, context.Profile, context.Requestor),
+                    cancellationToken).ConfigureAwait(false);
+                if (result.Outcome.IsError)
+                {
+                    return result;
+                }
+
+                request = result.TransformedRequest ?? request;
+            }
+
+            return TransformResult.Passed(context.RequestId, request);
+        }
     }
 }

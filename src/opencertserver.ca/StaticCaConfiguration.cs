@@ -5,7 +5,7 @@ using OpenCertServer.Ca.Utils.Ca;
 /// <summary>
 /// Defines the configuration for the Certificate Authority.
 /// </summary>
-public record StaticCaConfiguration : IDisposable
+public record StaticCaConfiguration : IConfigureCa
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="StaticCaConfiguration"/> class.

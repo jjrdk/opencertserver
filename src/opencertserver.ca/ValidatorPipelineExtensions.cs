@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace OpenCertServer.Ca;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -13,9 +15,6 @@ public sealed class ValidatorSettings
 
     /// <summary>Override the validator's phase (config <c>Validators__&lt;Name&gt;__Phase</c>).</summary>
     public ValidatorPhase? Phase { get; set; }
-
-    /// <summary>Override the validator's order within its phase (config <c>Validators__&lt;Name&gt;__Order</c>).</summary>
-    public int? Order { get; set; }
 }
 
 /// <summary>
@@ -28,7 +27,7 @@ public sealed class ValidatorOptions
     public IReadOnlyList<ValidatorPhase> Phases { get; set; } = ValidatorPipeline.DefaultPhaseOrder;
 
     /// <summary>Per-validator settings, keyed by the validator name (config <c>Validators__&lt;Name&gt;</c>).</summary>
-    public Dictionary<string, ValidatorSettings> Validators { get; set; } = new();
+    public Dictionary<string, ValidatorSettings> Validators { get; init; } = new();
 }
 
 /// <summary>
@@ -41,18 +40,17 @@ public static class ValidatorPipelineExtensions
     /// (config name defaults to the type name). The validator is resolved from DI, so its constructor dependencies must
     /// be registered (e.g. <c>services.AddSingleton&lt;TValidator&gt;()</c>) before calling this. For parameterless
     /// validators with operator options, use the <see cref="AddValidator{TValidator}(IServiceCollection, ValidatorPhase,
-    /// int, Action{TValidator}, string?)"/> overload. Call <see cref="AddValidatorPipeline"/> to assemble the pipeline.
+    /// Action{TValidator}, string?)"/> overload. Call <see cref="AddValidatorPipeline"/> to assemble the pipeline.
     /// </summary>
     public static IServiceCollection AddValidator<TValidator>(
         this IServiceCollection services,
         ValidatorPhase phase,
-        int order = 0,
         string? name = null)
         where TValidator : class, IValidateCertificateRequests
     {
         var registrationName = name ?? typeof(TValidator).Name;
         services.AddSingleton(sp =>
-            new ValidatorRegistration(registrationName, phase, order, sp.GetRequiredService<TValidator>()));
+            new ValidatorRegistration(registrationName, phase, sp.GetRequiredService<TValidator>()));
         return services;
     }
 
@@ -63,12 +61,11 @@ public static class ValidatorPipelineExtensions
     public static IServiceCollection AddValidator<TValidator>(
         this IServiceCollection services,
         ValidatorPhase phase,
-        int order,
         Action<TValidator> configure,
         string? name = null)
         where TValidator : class, IValidateCertificateRequests, new()
     {
-        services.AddSingleton(sp =>
+        services.AddScoped(_ =>
         {
             var validator = new TValidator();
             configure(validator);
@@ -76,8 +73,7 @@ public static class ValidatorPipelineExtensions
         });
 
         var registrationName = name ?? typeof(TValidator).Name;
-        services.AddSingleton(sp =>
-            new ValidatorRegistration(registrationName, phase, order, sp.GetRequiredService<TValidator>()));
+        services.AddScoped(sp => new ValidatorRegistration(registrationName, phase, sp.GetRequiredService<TValidator>()));
         return services;
     }
 
@@ -96,8 +92,16 @@ public static class ValidatorPipelineExtensions
             new ValidatorRegistration(
                 name,
                 phase,
-                order,
                 sp.GetRequiredService<TValidator>()));
+        return services;
+    }
+
+    public static IServiceCollection AddCertificateRequestTransformer<
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TTransformer>(
+        this IServiceCollection services)
+        where TTransformer : class, ITransformCertificateRequests
+    {
+        services.AddScoped<ITransformCertificateRequests, TTransformer>();
         return services;
     }
 
@@ -108,11 +112,11 @@ public static class ValidatorPipelineExtensions
     /// </summary>
     public static IServiceCollection AddValidatorPipeline(
         this IServiceCollection services,
-        ITransformCertificateRequests? transformer = null,
         ValidatorOptions? options = null)
     {
         services.AddScoped<IValidatorPipeline>(sp =>
         {
+            var transformers = sp.GetServices<ITransformCertificateRequests>();
             // The default pipeline is built from the registered request validators (the five historical validators,
             // in registration order) plus any operator-added validators (via AddValidator<T>).
             var registrations = new List<ValidatorRegistration>();
@@ -124,7 +128,7 @@ public static class ValidatorPipelineExtensions
 
             registrations.AddRange(sp.GetServices<ValidatorRegistration>());
             var phaseOrder = options?.Phases ?? ValidatorPipeline.DefaultPhaseOrder;
-            return ValidatorPipeline.Create(phaseOrder, transformer, ApplyOptions(registrations, options));
+            return ValidatorPipeline.Create(phaseOrder, transformers, ApplyOptions(registrations, options));
         });
         return services;
     }
@@ -150,8 +154,7 @@ public static class ValidatorPipelineExtensions
 
                 result.Add(registration with
                 {
-                    Phase = settings.Phase ?? registration.Phase,
-                    Order = settings.Order ?? registration.Order,
+                    Phase = settings.Phase ?? registration.Phase
                 });
             }
             else

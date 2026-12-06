@@ -102,7 +102,7 @@ public static class Extensions
         /// <param name="certificateIdGenerator">The certificate ID generator.</param>
         /// <returns>A configured <see cref="IServiceCollection"/>.</returns>
         public IServiceCollection AddCertificateAuthority(
-            StaticCaConfiguration configuration,
+            IConfigureCa configuration,
             IValidateX509Chains? chainValidation = null,
             IGenerateCertificateId? certificateIdGenerator = null)
         {
@@ -121,15 +121,15 @@ public static class Extensions
         /// <param name="certificateIdGenerator">The certificate ID generator.</param>
         /// <returns>A configured <see cref="IServiceCollection"/>.</returns>
         public IServiceCollection AddCertificateAuthority(
-            Func<IServiceProvider, StaticCaConfiguration> configurationFactory,
+            Func<IServiceProvider, IConfigureCa> configurationFactory,
             IValidateX509Chains? chainValidation = null,
             IGenerateCertificateId? certificateIdGenerator = null)
         {
             return services.AddSingleton(configurationFactory)
-                .AddSingleton(sp => sp.GetRequiredService<StaticCaConfiguration>().Profiles)
+                .AddSingleton(sp => sp.GetRequiredService<IConfigureCa>().Profiles)
                 .RegisterCaDependencies()
                 .AddScoped<ICertificateAuthority>(sp => new CertificateAuthority(
-                    sp.GetRequiredService<StaticCaConfiguration>(),
+                    sp.GetRequiredService<IConfigureCa>(),
                     sp.GetRequiredService<IStoreCertificates>(),
                     chainValidation ?? new ValidateAll(),
                     certificateIdGenerator ?? new RandomNumberCertificateIdGenerator(),
@@ -195,7 +195,7 @@ public static class Extensions
                 caIssuersUrls ?? [],
                 strictOcspHttpBinding,
                 fips);
-            return services.AddSingleton(config)
+            return services.AddSingleton<IConfigureCa>(config)
                 .AddSingleton(config.Profiles)
                 .RegisterCaDependencies()
                 .AddScoped<ICertificateAuthority>(sp =>
@@ -214,14 +214,16 @@ public static class Extensions
 
         private IServiceCollection RegisterCaDependencies()
         {
-            services.AddSingleton<IValidateOcspRequest, OcspRequestSignatureValidator>();
-            services.AddSingleton<IValidateCertificateRequests, CaExtensionValidation>();
-            services.AddSingleton<IValidateCertificateRequests, OwnCertificateValidation>();
-            services.AddSingleton<IValidateCertificateRequests, DistinguishedNameValidation>();
-            services.AddSingleton<IValidateCertificateRequests, KeyCrlSignatureValidation>();
-            services.AddSingleton<IValidateCertificateRequests, AuthenticatedSubjectValidation>();
-            services.AddSingleton<ICertificateRequestValueConverter, AuthenticatedSubjectRequestValueConverter>();
-
+            services.AddScoped<IValidateOcspRequest, OcspRequestSignatureValidator>();
+            services.AddScoped<IValidateCertificateRequests, CaExtensionValidation>();
+            services.AddScoped<IValidateCertificateRequests, OwnCertificateValidation>();
+            services.AddScoped<IValidateCertificateRequests, DistinguishedNameValidation>();
+            services.AddScoped<IValidateCertificateRequests, KeyCrlSignatureValidation>();
+            services.AddScoped<IValidateCertificateRequests, AuthenticatedSubjectValidation>();
+            services.AddScoped<IValidateCertificateRequests, DisallowedCsrExtensionsValidator>();
+            services.AddScoped<ICertificateRequestValueConverter, AuthenticatedSubjectRequestValueConverter>();
+            services.AddScoped<ITransformCertificateRequests, CleanCsrTransformer>();
+            services.AddScoped<ITransformCertificateRequests, SetHashAlgoTransformer>();
             // Assemble the phased validator pipeline (T09) from the registered request validators. The five historical
             // validators run in the Issuance phase in registration order, in aggregate (run-all, join-errors) mode, so
             // behaviour is unchanged; operators can add more validators via AddValidator<T> or disable one via config.

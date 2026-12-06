@@ -1,8 +1,8 @@
 namespace OpenCertServer.Mcp.Tests.StepDefinitions;
 
-using OpenCertServer.Mcp;
-using OpenCertServer.Mcp.Tests;
-using OpenCertServer.Mcp.Tests.Support;
+using Mcp;
+using Tests;
+using Support;
 using Reqnroll;
 using Xunit;
 

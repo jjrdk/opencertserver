@@ -40,8 +40,9 @@ fail explicitly. This is CA signature support, not a claim of PQ TLS/JWS/CMS sup
 [PostQuantumSigning.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumSigning.feature)
 covers the OIDs/friendly names of all 15 parameter sets, RSA/ECDSA cross-signing
 in both directions for every parameter set through both issuance APIs, tampered CSRs,
-signature verification/tampering, CRL algorithm binding, OCSP, rollover, PKCS#8 and real
-relational inventory.
+transformed-subject and extension preservation for classical issuers, signature
+verification/tampering, CRL algorithm binding, OCSP, rollover, PKCS#8 and real relational
+inventory.
 [PostQuantumProfileConfiguration.feature](../tests/opencertserver.certserver.tests/Features/PostQuantumProfileConfiguration.feature)
 reloads PKCS#12 keys/chains and issuance policy, signs after reload, and rejects invalid
 passwords/families and unsupported platforms.
@@ -726,9 +727,13 @@ inspection, approval refusal, and cancellation), the `RaServer` / `RaProtocol` /
 ### CSR extension allow-list (`AllowedCsrExtensions`)
 
 **What it is.** A per-profile security boundary on `CaProfile` that controls which X.509 extensions
-the CA copies from a CSR into the issued certificate. Extensions not on the list are silently
-dropped before signing, so an enrollee cannot obtain a CA certificate or poison issued certs with
-structural extensions (nameConstraints, certificatePolicies, etc.) they are not entitled to.
+the CA copies from a CSR into the issued certificate. The disallowed-extension validator rejects
+requested extensions outside the list, except for server-managed extensions described below.
+It checks the original CSR, so CA-generated extensions and profile-fixed usages do not need to be
+allowed in the CSR. On a non-CA profile an empty leaf `basicConstraints` request (`CA:FALSE`,
+no path length) is accepted for enrollment and re-enrollment, regardless of criticality, and
+replaced with the CA-generated leaf constraint. CA:TRUE or a path-length constraint still
+requires explicit CA issuance opt-in.
 
 **Defaults.** The default list is SAN (2.5.29.17), EKU (2.5.29.37), and keyUsage (2.5.29.15).
 
@@ -746,8 +751,9 @@ state and are stripped from the CSR unconditionally — listing them in `Allowed
 no effect.
 
 **Where it lives.** `src/opencertserver.ca.utils/Ca/CaProfile.cs` (`AllowedCsrExtensions`),
-enforced by `CaExtensionValidation`, `KeyCrlSignatureValidation`, and `CleanCsrExtensions` in
-`src/opencertserver.ca/CertificateAuthority.cs`.
+enforced by `DisallowedCsrExtensionsValidator`, `CaExtensionValidation`, and
+`KeyCrlSignatureValidation`. `CleanCsrTransformer` and `CleanCsrExtensions` regenerate
+server-managed content.
 
 ### Certificate content fixed by the profile (`CertificatePolicies`, `KeyUsage`, `ExtendedKeyUsages`)
 

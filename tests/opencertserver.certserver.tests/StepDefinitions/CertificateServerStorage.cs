@@ -1,3 +1,5 @@
+using OpenCertServer.Ca.Utils.Ca;
+
 namespace OpenCertServer.CertServer.Tests.StepDefinitions;
 
 using System.Collections.Concurrent;
@@ -76,7 +78,7 @@ public sealed class CertificateServerStorage
         _database is null
             ? Task.CompletedTask
             : _database.SeedProfilesAsync(_connectionString!,
-                services.GetRequiredService<StaticCaConfiguration>().Profiles, cancellationToken);
+                services.GetRequiredService<IConfigureCa>().Profiles, cancellationToken);
 
     private Task DisposeAsync() =>
         _database is null || _connectionString is null

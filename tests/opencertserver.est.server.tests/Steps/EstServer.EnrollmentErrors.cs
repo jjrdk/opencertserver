@@ -87,6 +87,8 @@ public partial class EstServer
 
     private sealed class FailingValidator(string failure) : IValidateCertificateRequests<PreIssuingContext>
     {
+        public uint ValidationOrder => 1000;
+
         public bool Enabled { get; set; }
 
         public Task<ValidationResult> Validate(PreIssuingContext context, CancellationToken cancellationToken = default)

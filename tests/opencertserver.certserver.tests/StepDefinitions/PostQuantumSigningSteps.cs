@@ -69,7 +69,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         _authority = new CertificateAuthority(
             _configuration,
             _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
-            NullLogger<CertificateAuthority>.Instance);
+            NullLogger<CertificateAuthority>.Instance,
+            [new SetHashAlgoTransformer(_configuration)]);
     }
 
     [When("the CA signs the post-quantum interoperability CSR through both APIs")]
@@ -80,6 +81,33 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
             await _authority!.SignCertificateRequestPem(pem)).Certificate);
         _issued.Add(Assert.IsType<SignCertificateResponse.Success>(
             await _authority.SignCertificateRequest(_request)).Certificate);
+    }
+
+    [When("the CA signs the interoperability CSR after a request transformation")]
+    public async Task WhenSignedAfterTransformation()
+    {
+        _authority!.Dispose();
+        _authority = new CertificateAuthority(
+            _configuration, _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
+            NullLogger<CertificateAuthority>.Instance,
+            [new InteropTransformer(_subjectKey!), new SetHashAlgoTransformer(_configuration)]);
+        await WhenSigned();
+    }
+
+    [Then("both certificates retain the transformed subject and sanitized extensions")]
+    public void ThenTransformedRequestIsIssued()
+    {
+        Assert.Equal(2, _issued.Count);
+        foreach (var certificate in _issued)
+        {
+            Assert.Equal("CN=transformed.example", certificate.Subject);
+            Assert.Equal(_subjectKey!.ExportSubjectPublicKeyInfo(), certificate.PublicKey.ExportSubjectPublicKeyInfo());
+            Assert.Single(certificate.Extensions, extension => extension.Oid?.Value == Oids.SubjectAltName);
+            Assert.Single(certificate.Extensions, extension => extension.Oid?.Value == Oids.SubjectKeyIdentifier);
+            Assert.Single(certificate.Extensions, extension => extension.Oid?.Value == Oids.AuthorityKeyIdentifier);
+            Assert.DoesNotContain(certificate.Extensions, extension => extension.Oid?.Value == "1.2.3.4");
+            VerifyChain(certificate, _profile.CertificateChain[0]);
+        }
     }
 
     [When("an interoperability certificate is re-enrolled")]
@@ -109,7 +137,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
             VerifyChain(certificate, _profile.CertificateChain[0]);
             if (_profile.PrivateKey is MLDsa or SlhDsa)
             {
-                Assert.Equal(Oids.GetSignatureAlgorithmOid(default, _profile.PrivateKey), certificate.SignatureAlgorithm.Value);
+                Assert.Equal(Oids.GetSignatureAlgorithmOid(default, _profile.PrivateKey),
+                    certificate.SignatureAlgorithm.Value);
                 VerifyPureSignature(certificate, _profile.PrivateKey);
             }
         }
@@ -158,10 +187,10 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         var key = _profile.PrivateKey;
         var signatureOid = Oids.GetSignatureAlgorithmOid(default, key);
         foreach (var (oid, parameters) in new[]
-        {
-            (signatureOid, true),
-            (signatureOid == Oids.MLDsa44 ? Oids.MLDsa65 : Oids.MLDsa44, false)
-        })
+            {
+                (signatureOid, true),
+                (signatureOid == Oids.MLDsa44 ? Oids.MLDsa65 : Oids.MLDsa44, false)
+            })
         {
             var original = new AsnReader(_crl!, AsnEncodingRules.DER).ReadSequence();
             var writer = new AsnWriter(AsnEncodingRules.DER);
@@ -225,16 +254,22 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
     [Then("the post-quantum OCSP response signature verifies")]
     public async Task ThenOcspVerifies()
     {
-        using var services = new ServiceCollection()
+        await using var services = new ServiceCollection()
             .AddSingleton(_store)
-            .AddSingleton(_configuration)
+            .AddSingleton<IConfigureCa>(_configuration)
             .AddSingleton<IStoreCaProfiles>(new CaProfileSet("interop", _profile))
             .BuildServiceProvider();
         var certId = CertId.Create(_issued[0], _profile.CertificateChain[0], HashAlgorithmName.SHA256);
         var request = new OcspRequest(new TbsRequest(requestList: [new Request(certId)]));
-        var context = new DefaultHttpContext { RequestServices = services };
-        context.Request.Method = HttpMethods.Post;
-        context.Request.ContentType = "application/ocsp-request";
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services,
+            Request =
+            {
+                Method = HttpMethods.Post,
+                ContentType = "application/ocsp-request"
+            }
+        };
         var writer = new AsnWriter(AsnEncodingRules.DER);
         request.Encode(writer);
         context.Request.Body = new MemoryStream(writer.Encode());
@@ -349,6 +384,7 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
                 {
                     Assert.Equal(algorithm, Assert.IsAssignableFrom<SlhDsa>(key).Algorithm.Name);
                 }
+
                 break;
         }
     }
@@ -371,7 +407,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         {
             Name = "interop",
             PrivateKey = key,
-            CertificateChain = [request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1))],
+            CertificateChain =
+                [request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1))],
             CertificateValidity = TimeSpan.FromDays(30)
         };
     }
@@ -418,5 +455,20 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
     {
         public Task<bool> Validate(X509Chain chain, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+    }
+
+    private sealed class InteropTransformer(IDisposable key) : ITransformCertificateRequests
+    {
+        public uint TransformationOrder => 100;
+
+        public Task<TransformResult> Transform(TransformContext context, CancellationToken cancellationToken = default)
+        {
+            var request = new X500DistinguishedName("CN=transformed.example").CreateCertificateRequest(key);
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddDnsName("transformed.example");
+            request.CertificateExtensions.Add(san.Build());
+            request.CertificateExtensions.Add(new X509Extension("1.2.3.4", [0x05, 0x00], false));
+            return Task.FromResult(TransformResult.Passed(context.RequestId, request));
+        }
     }
 }

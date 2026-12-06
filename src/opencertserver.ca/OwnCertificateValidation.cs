@@ -26,6 +26,8 @@ public sealed partial class OwnCertificateValidation : IValidateCertificateReque
         _logger = logger;
     }
 
+    public uint ValidationOrder => 100;
+
     public async Task<ValidationResult> Validate(
         PreIssuingContext context,
         CancellationToken cancellationToken = default)
