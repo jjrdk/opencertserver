@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Get the sources
@@ -20,7 +20,9 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 11.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -28,11 +30,23 @@ jobs:
       - name: Install Native AOT prerequisites
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev libssl-dev
+      - name: Setup Linux Docker for Windows tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/setup-windows-docker.ps1
+      - name: Verify Linux Docker daemon
+        shell: bash
+        run: |
+          test "$(docker info --format '{{.OSType}}')" = linux
       - name: Pre-pull database test images
         shell: bash
         run: |
           docker pull postgres:alpine
           docker pull mcr.microsoft.com/mssql/server:2022-latest
+      - name: Verify Windows access to container ports
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/test-windows-docker.ps1
       - name: Build OpenCertServer
         run: dotnet build opencertserver.slnx -c Release
       - name: Test OpenCertServer

@@ -7,6 +7,19 @@ This project validates the TPM-backed key-storage and certificate integration us
 - Starts the IBM TPM2 simulator container used by the tests
 - Confirms integrations with the CA and certificate utilities remain correct
 
+## Simulator lifecycle
+
+Parallel feature contexts own independent simulator containers and share one image
+build per test process. The image has a unique run tag, so parallel scenarios and
+target-framework processes cannot replace or delete each other's image. Docker
+still reuses cached build layers; Testcontainers' resource reaper cleans up the
+run-owned image when the test process exits.
+
+The lifecycle regression starts simulators concurrently, disposes one, and checks
+that the surviving simulator and a newly started replacement can provision keys.
+The tests require a Linux Docker daemon, including when .NET runs on Windows;
+see [the test setup guide](../../docs/getting-started.md#run-the-tests).
+
 ## Dependencies
 - `../../src/opencertserver.tpm/opencertserver.tpm.csproj`
 - `../../src/opencertserver.ca/opencertserver.ca.csproj`

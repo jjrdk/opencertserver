@@ -7,41 +7,32 @@ using System.Threading;
 using System.Threading.Tasks;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Images;
 
 /// <summary>
 /// Wraps an IBM Software TPM2 simulator running in a Docker container.
-/// One container instance is shared for the whole feature (started by <see cref="TpmContainerHooks"/>)
-/// and reused across all scenarios; TPM handle operations are idempotent so state does not bleed between scenarios.
+/// Each feature context owns its container; parallel contexts share only the process-owned image.
 /// </summary>
 internal sealed class TpmSimulatorContainer : IAsyncDisposable
 {
     private const int TpmCommandPort = 2321;
     private const int TpmPlatformPort = 2322;
 
-    // Fixed tag so Docker caches the built image across test runs.
-    private const string ImageTag = "opencertserver-ibmtpm2sim:test";
+    // A single build prevents tag replacement races; a unique tag isolates other test processes.
+    private static readonly Lazy<Task<IFutureDockerImage>> Image = new(BuildImageAsync);
 
     private readonly IContainer _container;
 
     private TpmSimulatorContainer(IContainer container) => _container = container;
 
     /// <summary>
-    /// Builds (or reuses the cached) IBM TPM2 simulator image, starts a fresh container,
+    /// Reuses the process-owned IBM TPM2 simulator image, starts a fresh container,
     /// and waits until port 2321 is ready to accept connections.
     /// </summary>
     public static async Task<TpmSimulatorContainer> CreateAsync(CancellationToken ct = default)
     {
-        // The Dockerfile is copied next to the test assembly by the .csproj CopyToOutputDirectory rule.
-        var dockerfileDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
-
-        var image = new ImageFromDockerfileBuilder()
-            .WithDockerfileDirectory(dockerfileDir)
-            .WithDockerfile("Dockerfile.tpm2sim")
-            .WithName(ImageTag)
-            .Build();
-
-        // Build only if the image doesn't exist yet; subsequent calls are instant.
-        await image.CreateAsync(ct).ConfigureAwait(false);
+        // Cancelling one caller must not cancel the build needed by other callers.
+        var image = await Image.Value.WaitAsync(ct).ConfigureAwait(false);
 
         var container = new ContainerBuilder(image)
             .WithPortBinding(TpmCommandPort, true)
@@ -51,11 +42,33 @@ internal sealed class TpmSimulatorContainer : IAsyncDisposable
                     .UntilInternalTcpPortIsAvailable(TpmCommandPort))
             .Build();
 
-        await container.StartAsync(ct).ConfigureAwait(false);
-        return new TpmSimulatorContainer(container);
+        try
+        {
+            await container.StartAsync(ct).ConfigureAwait(false);
+            return new TpmSimulatorContainer(container);
+        }
+        catch
+        {
+            await container.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
-    /// <summary>Container hostname (always "localhost" on Desktop Docker).</summary>
+    private static async Task<IFutureDockerImage> BuildImageAsync()
+    {
+        var dockerfileDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
+        var image = new ImageFromDockerfileBuilder()
+            .WithDockerfileDirectory(dockerfileDir)
+            .WithDockerfile("Dockerfile.tpm2sim")
+            .WithName($"opencertserver-ibmtpm2sim:test-{Guid.NewGuid():N}")
+            .WithCleanUp(true)
+            .Build();
+
+        await image.CreateAsync().ConfigureAwait(false);
+        return image;
+    }
+
+    /// <summary>Container hostname, including the configured remote Docker host override.</summary>
     public string Host => _container.Hostname;
 
     /// <summary>Mapped host port for the TPM command channel (2321 inside the container).</summary>
@@ -86,4 +99,3 @@ internal sealed class TpmSimulatorContainer : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await _container.DisposeAsync().ConfigureAwait(false);
 }
-

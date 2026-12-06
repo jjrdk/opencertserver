@@ -3,6 +3,11 @@ Feature: TPM CA Key Provisioning
   I want TPM-backed CA keys to be provisioned once and reused across restarts
   So that the private key never leaves the TPM hardware
 
+  Scenario: Parallel simulator lifecycles do not invalidate each other's image
+    When independent TPM simulators are started concurrently and one is stopped
+    When I provision an RSA key at handle 0x81010001
+    Then the RSA key should exist at handle 0x81010001
+
   Scenario: RSA key is provisioned at first startup and reused on subsequent startups
     When I provision an RSA key at handle 0x81010001
     Then the RSA key should exist at handle 0x81010001
@@ -41,4 +46,3 @@ Feature: TPM CA Key Provisioning
     Then the published chain should contain 4 certificates
     And the published chain should contain the new active certificate
     And the published chain should contain the old certificate (OldWithOld)
-
