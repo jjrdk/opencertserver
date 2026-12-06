@@ -15,9 +15,6 @@ public sealed class ValidatorSettings
 
     /// <summary>Override the validator's phase (config <c>Validators__&lt;Name&gt;__Phase</c>).</summary>
     public ValidatorPhase? Phase { get; set; }
-
-    /// <summary>Override the validator's order within its phase (config <c>Validators__&lt;Name&gt;__Order</c>).</summary>
-    public int? Order { get; set; }
 }
 
 /// <summary>

@@ -181,7 +181,7 @@ public sealed class ValidatorPipeline : IValidatorPipeline
 
         public CompositeRequestTransformer(params IEnumerable<ITransformCertificateRequests> transformers)
         {
-            _transformers = [.. transformers];
+            _transformers = [.. transformers.OrderBy(x => x.TransformationOrder)];
         }
 
         public async Task<TransformResult> Transform(

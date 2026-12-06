@@ -61,7 +61,9 @@ public static class TpmCaExtensions
         services.AddSingleton<IValidateCertificateRequests, DistinguishedNameValidation>();
         services.AddSingleton<IValidateCertificateRequests, KeyCrlSignatureValidation>();
         services.AddSingleton<IValidateCertificateRequests, AuthenticatedSubjectValidation>();
+        services.AddSingleton<IValidateCertificateRequests, DisallowedCsrExtensionsValidator>();
         services.AddSingleton<ICertificateRequestValueConverter, AuthenticatedSubjectRequestValueConverter>();
+        services.AddSingleton<ITransformCertificateRequests, SetHashAlgoTransformer>();
         // Assemble the phased validator pipeline (T09) from the registered request validators.
         services.AddValidatorPipeline();
         services.AddScoped<ICertificateAuthority>(sp =>

@@ -78,6 +78,7 @@ public sealed partial class CertificateAuthority : ICertificateAuthority
                 new DistinguishedNameValidation(NullLogger<DistinguishedNameValidation>.Instance),
                 new KeyCrlSignatureValidation(_config.Profiles, NullLogger<KeyCrlSignatureValidation>.Instance),
                 new AuthenticatedSubjectValidation(NullLogger<AuthenticatedSubjectValidation>.Instance),
+                new DisallowedCsrExtensionsValidator(_config.Profiles)
             ];
         _pipeline = ValidatorPipeline.FromCertificateRequestValidators(transformers, requestValidators);
     }

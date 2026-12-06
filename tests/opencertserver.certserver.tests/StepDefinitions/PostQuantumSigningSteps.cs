@@ -69,7 +69,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         _authority = new CertificateAuthority(
             _configuration,
             _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
-            NullLogger<CertificateAuthority>.Instance);
+            NullLogger<CertificateAuthority>.Instance,
+            [new SetHashAlgoTransformer(_configuration)]);
     }
 
     [When("the CA signs the post-quantum interoperability CSR through both APIs")]
@@ -88,7 +89,8 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
         _authority!.Dispose();
         _authority = new CertificateAuthority(
             _configuration, _store, new RejectInvalidChain(), new RandomNumberCertificateIdGenerator(),
-            NullLogger<CertificateAuthority>.Instance, [new InteropTransformer(_subjectKey!)]);
+            NullLogger<CertificateAuthority>.Instance,
+            [new InteropTransformer(_subjectKey!), new SetHashAlgoTransformer(_configuration)]);
         await WhenSigned();
     }
 
@@ -252,16 +254,22 @@ public sealed class PostQuantumSigningSteps(ScenarioContext scenarioContext) : I
     [Then("the post-quantum OCSP response signature verifies")]
     public async Task ThenOcspVerifies()
     {
-        using var services = new ServiceCollection()
+        await using var services = new ServiceCollection()
             .AddSingleton(_store)
-            .AddSingleton(_configuration)
+            .AddSingleton<IConfigureCa>(_configuration)
             .AddSingleton<IStoreCaProfiles>(new CaProfileSet("interop", _profile))
             .BuildServiceProvider();
         var certId = CertId.Create(_issued[0], _profile.CertificateChain[0], HashAlgorithmName.SHA256);
         var request = new OcspRequest(new TbsRequest(requestList: [new Request(certId)]));
-        var context = new DefaultHttpContext { RequestServices = services };
-        context.Request.Method = HttpMethods.Post;
-        context.Request.ContentType = "application/ocsp-request";
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services,
+            Request =
+            {
+                Method = HttpMethods.Post,
+                ContentType = "application/ocsp-request"
+            }
+        };
         var writer = new AsnWriter(AsnEncodingRules.DER);
         request.Encode(writer);
         context.Request.Body = new MemoryStream(writer.Encode());
