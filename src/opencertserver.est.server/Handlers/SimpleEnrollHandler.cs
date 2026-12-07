@@ -103,8 +103,8 @@ internal static class SimpleEnrollHandler
                 return new RetryAfterResult(retryAfter, pendingMessage);
             }
 
-            var newCert = await certificateAuthority.SignCertificateRequest(
-                csr,
+            var newCert = await certificateAuthority.SignCertificateRequestPem(
+                requestContent,
                 profileName,
                 user?.Identity as ClaimsIdentity,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
