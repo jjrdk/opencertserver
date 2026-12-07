@@ -8,7 +8,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using OpenCertServer.Ca.Utils.Ca;
 using OpenCertServer.Scep.Server;
 
 public static class ContribIntuneExtensions
@@ -39,14 +38,7 @@ public static class ContribIntuneExtensions
             services.AddSingleton<IScepChallengeValidator>(provider =>
                 provider.GetRequiredService<IntuneChallengeValidator>());
             services.TryAddSingleton(_ => new IntuneRevocationSync.ConcurrencyGate());
-            services.AddTransient(provider =>
-                new IntuneRevocationSync(provider.GetRequiredService<IIntuneClient>(),
-                    provider.GetRequiredService<IStoreCertificates>(),
-                    provider.GetRequiredService<ICertificateAuthority>(),
-                    provider.GetRequiredService<IntuneOptions>(),
-                    provider.GetRequiredService<ILogger<IntuneRevocationSync>>(),
-                    provider.GetRequiredService<TimeProvider>(),
-                    provider.GetRequiredService<IntuneRevocationSync.ConcurrencyGate>()));
+            services.AddTransient<IntuneRevocationSync>();
             return services;
         }
 

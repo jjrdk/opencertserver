@@ -33,7 +33,7 @@ public interface IExternalAccountBindingService
     /// the URL claim does not match, the payload does not contain the expected account key,
     /// or the external account key has already been used.
     /// </exception>
-    Task<string> ValidateAsync(
+    Task<string> Validate(
         JsonElement eabJws,
         JsonWebKey accountJwk,
         string requestUrl,
@@ -45,5 +45,5 @@ public interface IExternalAccountBindingService
     /// <param name="keyId">The external account key identifier to look up.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><c>true</c> when the key exists and has not yet been consumed; otherwise <c>false</c>.</returns>
-    Task<bool> HasActiveKeyAsync(string keyId, CancellationToken cancellationToken);
+    Task<bool> HasActiveKey(string keyId, CancellationToken cancellationToken);
 }

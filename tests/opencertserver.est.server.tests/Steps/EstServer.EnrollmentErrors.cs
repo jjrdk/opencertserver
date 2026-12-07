@@ -2,7 +2,6 @@ namespace OpenCertServer.Est.Tests.Steps;
 
 using System.Net;
 using System.Collections.Concurrent;
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -86,13 +85,13 @@ public partial class EstServer
         Assert.DoesNotContain(InternalFailure, (string)_context["estErrorBody"]);
     }
 
-    private sealed class FailingValidator(string failure) : IValidateCertificateRequests
+    private sealed class FailingValidator(string failure) : IValidateCertificateRequests<PreIssuingContext>
     {
+        public uint ValidationOrder => 1000;
+
         public bool Enabled { get; set; }
 
-        public Task<string?> Validate(CertificateRequest request, string? profile = null,
-            ClaimsIdentity? requestor = null, X509Certificate2? reenrollingFrom = null,
-            CancellationToken cancellationToken = default)
+        public Task<ValidationResult> Validate(PreIssuingContext context, CancellationToken cancellationToken = default)
         {
             if (Enabled)
             {
@@ -101,7 +100,7 @@ public partial class EstServer
                     : new InvalidOperationException(InternalFailure);
             }
 
-            return Task.FromResult<string?>(null);
+            return Task.FromResult(ValidationResult.Passed);
         }
     }
 

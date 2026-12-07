@@ -119,7 +119,7 @@ public sealed class PostQuantumProfileConfigurationSteps
     {
         Assert.NotNull(_profiles);
         using var services = new ServiceCollection().AddLogging().AddInMemoryCertificateStore()
-            .AddCertificateAuthority(new CaConfiguration(_profiles, [], [], [])).BuildServiceProvider();
+            .AddCertificateAuthority(new StaticCaConfiguration(_profiles, [], [], [])).BuildServiceProvider();
         using var subjectKey = RSA.Create(2048);
         var request = new CertificateRequest("CN=Reloaded PQ Issuance", subjectKey,
             HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

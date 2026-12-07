@@ -11,6 +11,7 @@ Feature: Certificate server compliance with SCEP (RFC 8894)
         Given the certificate server storage is "in-memory"
         And a certificate server that complies with SCEP (RFC 8894)
         And a SCEP OpenTelemetry listener
+        And another SCEP server emits capabilities and refusal telemetry
         When a client enrolls asking for basicConstraints CA:TRUE and keyCertSign
         Then the server answers FAILURE with failInfo badRequest
         And the SCEP PKIOperation failure metric and trace are recorded
@@ -397,14 +398,27 @@ Feature: Certificate server compliance with SCEP (RFC 8894)
     Scenario Outline: A malformed signed attribute is rejected as a bad request
         Given the certificate server storage is "<Storage>"
         And a certificate server that complies with SCEP (RFC 8894)
+        And the sender nonce is "<Nonce>"
         When a client sends a request whose senderNonce is encoded as an INTEGER
         Then the server rejects the message with HTTP 400
 
         Examples:
-          | Storage    |
-          | in-memory  |
-          | postgresql |
-          | mssql      |
+          | Storage    | Nonce                            |
+          | in-memory  | 00010000000000000000000000000000 |
+          | in-memory  | 00000000000000000000000000000000 |
+          | in-memory  | 00800000000000000000000000000000 |
+          | in-memory  | 80000000000000000000000000000000 |
+          | in-memory  | FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF |
+          | postgresql | 00010000000000000000000000000000 |
+          | postgresql | 00000000000000000000000000000000 |
+          | postgresql | 00800000000000000000000000000000 |
+          | postgresql | 80000000000000000000000000000000 |
+          | postgresql | FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF |
+          | mssql      | 00010000000000000000000000000000 |
+          | mssql      | 00000000000000000000000000000000 |
+          | mssql      | 00800000000000000000000000000000 |
+          | mssql      | 80000000000000000000000000000000 |
+          | mssql      | FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF |
 
     # Clients derive the transaction ID from the public key (RFC 8894, 3.2.1.1.1): a new
     # request with the same key - a renewal, a retry - carries the earlier ID with a new nonce.

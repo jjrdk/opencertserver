@@ -182,7 +182,8 @@ public sealed class OpenTelemetrySteps(
 
     private async Task<Dictionary<string, double>> ReadMetrics()
     {
-        var result = await Run($"curl -fsS --max-time 5 '{MetricsUrl}'").ConfigureAwait(false);
+        var result = await Run($"curl -fsS --retry 5 --retry-connrefused --retry-delay 1"
+            + $" --retry-max-time 60 --max-time 15 '{MetricsUrl}'").ConfigureAwait(false);
         var counters = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var line in result.Stdout.Split('\n'))
         {

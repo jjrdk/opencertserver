@@ -48,7 +48,7 @@ public sealed partial class AcmeRenewalService : IAcmeRenewalService
     public async Task StartedAsync(CancellationToken cancellationToken)
     {
         await RunAllRoutesOnce(_options.AccountPassword, cancellationToken).ConfigureAwait(false);
-        _renewalLoop = RunRenewalLoopAsync(_tokenSource.Token);
+        _renewalLoop = RunRenewalLoop(_tokenSource.Token);
     }
 
     public Task StartingAsync(CancellationToken cancellationToken)
@@ -196,7 +196,7 @@ public sealed partial class AcmeRenewalService : IAcmeRenewalService
         }
     }
 
-    private async Task RunRenewalLoopAsync(CancellationToken cancellationToken)
+    private async Task RunRenewalLoop(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(_options.RenewalFrequency);
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))

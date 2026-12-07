@@ -94,6 +94,18 @@ Feature: Post-quantum CA signing
       | ML-DSA-65          | SLH-DSA-SHA2-128f  |
       | SLH-DSA-SHA2-128f  | ML-DSA-65          |
 
+  Scenario Outline: Classical issuers preserve transformed post-quantum requests
+    Given a signing CA using "<Issuer>" and a CSR using "<Subject>"
+    When the CA signs the interoperability CSR after a request transformation
+    Then both certificates retain the transformed subject and sanitized extensions
+
+    Examples:
+      | Issuer | Subject           |
+      | RSA    | ML-DSA-65         |
+      | ECDSA  | ML-DSA-65         |
+      | RSA    | SLH-DSA-SHA2-128f |
+      | ECDSA  | SLH-DSA-SHA2-128f |
+
   Scenario Outline: Re-enrollment accepts certificates signed by post-quantum CAs
     Given a signing CA using "<Issuer>" and a CSR using "RSA"
     When the CA signs the post-quantum interoperability CSR through both APIs

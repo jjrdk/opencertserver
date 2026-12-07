@@ -25,7 +25,7 @@ public sealed class DefaultExternalAccountBindingService : IExternalAccountBindi
     }
 
     /// <inheritdoc />
-    public async Task<string> ValidateAsync(
+    public async Task<string> Validate(
         JsonElement eabJws,
         JsonWebKey accountJwk,
         string requestUrl,
@@ -199,7 +199,7 @@ public sealed class DefaultExternalAccountBindingService : IExternalAccountBindi
     }
 
     /// <inheritdoc />
-    public async Task<bool> HasActiveKeyAsync(string keyId, CancellationToken cancellationToken)
+    public async Task<bool> HasActiveKey(string keyId, CancellationToken cancellationToken)
     {
         var key = await _store.FindActiveKey(keyId, cancellationToken).ConfigureAwait(false);
         return key != null;

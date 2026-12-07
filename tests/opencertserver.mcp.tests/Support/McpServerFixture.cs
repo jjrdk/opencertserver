@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OpenCertServer.Mcp.Tests.Support;
 
 using System.Security.Claims;
@@ -12,11 +14,11 @@ using Microsoft.Extensions.Logging;
 using Ca;
 using Ca.Utils;
 using OpenCertServer.Ca.Utils.Ca;
-using OpenCertServer.Ca.Server;
+using Ca.Server;
 using Ca.Utils.Ocsp;
-using OpenCertServer.Mcp;
-using OpenCertServer.Mcp.Tools;
-using McpServerOptions = OpenCertServer.Mcp.McpServerOptions;
+using Mcp;
+using Tools;
+using McpServerOptions = McpServerOptions;
 using ModelContextProtocol.Server;
 using Microsoft.Extensions.Options;
 
@@ -26,7 +28,7 @@ public class McpServerFixture : IDisposable
     public IReadOnlyDictionary<string, McpToolDefinition> ToolDefinitions { get; }
     public CertificateAuthority CertificateAuthority { get; }
     public IStoreCertificates Store { get; }
-    private readonly List<X509Certificate2> _issuedCerts = new();
+    private readonly List<X509Certificate2> _issuedCerts = [];
 
     // The fixture configures an authenticated CA-admin caller by default so the existing
     // sign/revoke scenarios exercise the authorized path. Individual scenarios can switch the
@@ -36,7 +38,7 @@ public class McpServerFixture : IDisposable
 
     public McpServerFixture()
     {
-        var loggerFactory = LoggerFactory.Create(builder => { });
+        var loggerFactory = LoggerFactory.Create(_ => { });
         var caLogger = loggerFactory.CreateLogger<CertificateAuthority>();
         var store = new InMemoryCertificateStore();
 
@@ -52,17 +54,17 @@ public class McpServerFixture : IDisposable
         };
         _currentCaller = McpServerConfiguration.BuildAuthenticatedCaller(_mcpOptions);
 
-        var caConfig = new CaConfiguration(
+        var caConfig = new StaticCaConfiguration(
             new CaProfileSet("rsa",
                 CertificateAuthority.CreateSelfSignedRsa(
-                     "rsa",
+                    "rsa",
                     new X500DistinguishedName("CN=MCP Test CA"),
                     TimeSpan.FromDays(365)),
                 CertificateAuthority.CreateSelfSignedEcdsa(
-                     "ecdsa",
+                    "ecdsa",
                     new X500DistinguishedName("CN=MCP Test CA ECDSA"),
                     TimeSpan.FromDays(365))),
-             [], [], [], false);
+            [], [], []);
 
         var certAuthority = new CertificateAuthority(
             caConfig,
@@ -76,20 +78,21 @@ public class McpServerFixture : IDisposable
             {
                 // Register a single source of truth for MCP options so the authorization
                 // service and the metadata tool read the same, authenticated admin config.
-                services.AddSingleton<IOptions<OpenCertServer.Mcp.McpServerOptions>>(
-                    new OptionsWrapper<OpenCertServer.Mcp.McpServerOptions>(_mcpOptions));
-                services.AddSingleton(caConfig);
+                services.AddSingleton<IOptions<McpServerOptions>>(
+                    new OptionsWrapper<McpServerOptions>(_mcpOptions));
+                services.AddSingleton<IConfigureCa>(caConfig);
                 services.AddSingleton<IStoreCertificates>(store);
                 services.AddSingleton<IStoreCaProfiles>(caConfig.Profiles);
                 services.AddSingleton<ICertificateAuthority>(certAuthority);
                 services.AddSingleton<CertificateAuthority>(certAuthority);
-                services.AddSingleton<IResponderId>(new ResponderIdByKey(RSA.Create(2048).ExportSubjectPublicKeyInfo()));
+                services.AddSingleton<IResponderId>(
+                    new ResponderIdByKey(RSA.Create(2048).ExportSubjectPublicKeyInfo()));
 
                 // Route CA-mutating tools through the same authorization as the ca.server
                 // layer. The caller principal is passed live in the tool dispatch (see InvokeMcpToolAsync)
                 // so scenarios can switch it between calls; this service enforces the policy.
                 services.AddSingleton<IMcpAuthorization>(sp =>
-                    new DefaultMcpAuthorization(sp.GetRequiredService<IOptions<OpenCertServer.Mcp.McpServerOptions>>().Value));
+                    new DefaultMcpAuthorization(sp.GetRequiredService<IOptions<McpServerOptions>>().Value));
             })
             .Build();
         _host.Start();
@@ -121,8 +124,9 @@ public class McpServerFixture : IDisposable
         {
             var error = (SignCertificateResponse.Error)result;
             throw new InvalidOperationException(
-               $"Signing failed: {string.Join(", ", error.Errors)}");
+                $"Signing failed: {string.Join(", ", error.Errors)}");
         }
+
         _issuedCerts.Add(cert);
         return (pemCsr, cert);
     }
@@ -175,9 +179,9 @@ public class McpServerFixture : IDisposable
             object result = toolName switch
             {
                 "get_server_metadata" => await GetServerMetadataTool.GetServerMetadata(
-                    services.GetRequiredService<CaConfiguration>(),
+                    services.GetRequiredService<IConfigureCa>(),
                     services.GetRequiredService<IStoreCaProfiles>(),
-                    services.GetRequiredService<IOptions<OpenCertServer.Mcp.McpServerOptions>>(),
+                    services.GetRequiredService<IOptions<McpServerOptions>>(),
                     cancellationToken).ConfigureAwait(false),
                 "list_certificates" => await ListCertificatesTool.ListCertificatesAsync(
                     services.GetRequiredService<IStoreCertificates>(),
@@ -227,12 +231,14 @@ public class McpServerFixture : IDisposable
                     services.GetRequiredService<IMcpAuthorization>(),
                     _currentCaller,
                     services.GetRequiredService<ICertificateAuthority>(),
+                    services.GetRequiredService<IStoreCertificates>(),
                     GetString(dict, "serialNumber") ?? string.Empty,
+                    GetString(dict, "issuingProfile"),
                     GetString(dict, "reason") ?? "Unspecified",
                     cancellationToken).ConfigureAwait(false),
                 "get_revocation_status" => await GetRevocationStatusTool.GetRevocationStatus(
                     services.GetRequiredService<IStoreCertificates>(),
-                    GetStringArray(dict, "serialNumbers") ?? Array.Empty<string>(),
+                    GetStringArray(dict, "serialNumbers") ?? [],
                     GetString(dict, "profileName"),
                     cancellationToken).ConfigureAwait(false),
                 "check_ocsp_status" => await CheckOcspStatusTool.CheckOcspStatus(
@@ -271,7 +277,7 @@ public class McpServerFixture : IDisposable
         var dict = new Dictionary<string, object>();
 #pragma warning disable IL2075
         foreach (var prop in obj.GetType().GetProperties(
-                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            BindingFlags.Public | BindingFlags.Instance))
 #pragma warning restore IL2075
         {
             var val = prop.GetValue(obj);
@@ -280,6 +286,7 @@ public class McpServerFixture : IDisposable
                 dict[prop.Name] = val;
             }
         }
+
         return dict;
     }
 
@@ -311,19 +318,19 @@ public class McpServerFixture : IDisposable
 
     private static string? GetString(IDictionary<string, object> parameters, string key)
     {
-        if (!parameters.TryGetValue(key, out var value) || value == null)
+        if (!parameters.TryGetValue(key, out var value))
         {
             return null;
         }
 
-        return value is JsonElement element && element.ValueKind == JsonValueKind.String
+        return value is JsonElement { ValueKind: JsonValueKind.String } element
             ? element.GetString()
             : value.ToString();
     }
 
     private static int GetInt32(IDictionary<string, object> parameters, string key, int defaultValue)
     {
-        if (!parameters.TryGetValue(key, out var value) || value == null)
+        if (!parameters.TryGetValue(key, out var value))
         {
             return defaultValue;
         }
@@ -351,7 +358,7 @@ public class McpServerFixture : IDisposable
 
     private static bool GetBoolean(IDictionary<string, object> parameters, string key, bool defaultValue)
     {
-        if (!parameters.TryGetValue(key, out var value) || value == null)
+        if (!parameters.TryGetValue(key, out var value))
         {
             return defaultValue;
         }
@@ -379,7 +386,7 @@ public class McpServerFixture : IDisposable
 
     private static DateTimeOffset? GetDateTimeOffset(IDictionary<string, object> parameters, string key)
     {
-        if (!parameters.TryGetValue(key, out var value) || value == null)
+        if (!parameters.TryGetValue(key, out var value))
         {
             return null;
         }
@@ -389,18 +396,18 @@ public class McpServerFixture : IDisposable
             return dto;
         }
 
-        if (value is JsonElement element && element.ValueKind == JsonValueKind.String &&
-            DateTimeOffset.TryParse(element.GetString(), out var parsedElement))
+        if (value is JsonElement { ValueKind: JsonValueKind.String } element &&
+            DateTimeOffset.TryParse(element.GetString(), CultureInfo.InvariantCulture, out var parsedElement))
         {
             return parsedElement;
         }
 
-        return DateTimeOffset.TryParse(value.ToString(), out var parsed) ? parsed : null;
+        return DateTimeOffset.TryParse(value.ToString(), CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
     }
 
     private static string[]? GetStringArray(IDictionary<string, object> parameters, string key)
     {
-        if (!parameters.TryGetValue(key, out var value) || value == null)
+        if (!parameters.TryGetValue(key, out var value))
         {
             return null;
         }
@@ -412,29 +419,32 @@ public class McpServerFixture : IDisposable
 
         if (value is IEnumerable<string> enumerable)
         {
-            return enumerable.ToArray();
+            return [.. enumerable];
         }
 
         if (value is JsonElement element)
         {
             if (element.ValueKind == JsonValueKind.Array)
             {
-                return element.EnumerateArray()
-                    .Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() : item.ToString())
-                    .Where(item => !string.IsNullOrWhiteSpace(item))
-                    .Cast<string>()
-                    .ToArray();
+                return
+                [
+                    .. element.EnumerateArray()
+                        .Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() : item.ToString())
+                        .Where(item => !string.IsNullOrWhiteSpace(item))
+                        .Cast<string>()
+                ];
             }
 
             if (element.ValueKind == JsonValueKind.String)
             {
-                return element.GetString()?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                return element.GetString()?.Split(',',
+                    StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             }
         }
 
         if (value is IEnumerable<object> objects)
         {
-            return objects.Select(o => o.ToString()).Where(s => !string.IsNullOrWhiteSpace(s)).Cast<string>().ToArray();
+            return [.. objects.Select(o => o.ToString()).Where(x => !string.IsNullOrWhiteSpace(x)).Cast<string>()];
         }
 
         if (value is string s)
@@ -471,14 +481,14 @@ public class McpServerFixture : IDisposable
     public void UseAuthenticatedNonAdminCaller()
     {
         var identity = new ClaimsIdentity(
-            new[] { new Claim(ClaimTypes.Name, "mcp-test-user") },
+            [new Claim(ClaimTypes.Name, "mcp-test-user")],
             authenticationType: "McpSharedSecret");
         _currentCaller = new ClaimsPrincipal(identity);
     }
 
     public void Dispose()
     {
-        _host?.Dispose();
+        _host.Dispose();
         foreach (var cert in _issuedCerts)
             cert.Dispose();
     }

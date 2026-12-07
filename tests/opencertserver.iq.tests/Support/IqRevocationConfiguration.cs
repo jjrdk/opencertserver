@@ -40,6 +40,7 @@ internal sealed class IqRevocationConfiguration
         AdminToken = Token("ca_admin");
         UserToken = Token("ca_reader");
         EnrollmentToken = Token("est_device", IqAuthorityConfiguration.EstIdentity);
+        return;
 
         string Token(string role, string? name = null)
         {
@@ -131,7 +132,7 @@ internal sealed class IqRevocationConfiguration
             .WithPortBinding(8443, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request
                 .ForPort(8443).ForPath("/.well-known/openid-configuration").UsingTls()
-                .UsingHttpMessageHandler(tls.CreateTrustingHandler())))
+                .UsingHttpMessageHandler(new IqReadinessHandler(tls.CreateTrustingHandler()))))
             .Build();
 
     private static string Base64Url(byte[] bytes) =>

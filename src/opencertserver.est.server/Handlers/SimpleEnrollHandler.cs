@@ -7,7 +7,6 @@ using System.Formats.Asn1;
 using System.IO;
 using System.Net;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
@@ -104,8 +103,8 @@ internal static class SimpleEnrollHandler
                 return new RetryAfterResult(retryAfter, pendingMessage);
             }
 
-            var newCert = await certificateAuthority.SignCertificateRequest(
-                csr,
+            var newCert = await certificateAuthority.SignCertificateRequestPem(
+                requestContent,
                 profileName,
                 user?.Identity as ClaimsIdentity,
                 cancellationToken: cancellationToken).ConfigureAwait(false);

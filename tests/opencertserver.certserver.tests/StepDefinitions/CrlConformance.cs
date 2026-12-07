@@ -72,7 +72,7 @@ public partial class CertificateServerFeatures
         AsnDecoder.ReadSequence(crlDer, AsnEncodingRules.DER, out var contentOffset, out var contentLength, out _);
         var content = crlDer.AsSpan(contentOffset, contentLength);
         AsnDecoder.ReadSequence(content, AsnEncodingRules.DER, out var tbsOffset, out var tbsLength, out _);
-        return content[..(tbsOffset + tbsLength)].ToArray();
+        return [.. content[..(tbsOffset + tbsLength)]];
     }
 
     private async Task<X509Certificate2> GetCaIssuerCertAsync()
@@ -1546,7 +1546,7 @@ public partial class CertificateServerFeatures
     public async Task WhenAMultiProfileCaIsConfiguredWithAnUnpartitionedCrlUrl()
     {
         var profiles = _server.Services.GetRequiredService<IStoreCaProfiles>();
-        var config = new CaConfiguration(profiles, ["test"], ["http://crl.test/ca.crl"], []);
+        var config = new StaticCaConfiguration(profiles, ["test"], ["http://crl.test/ca.crl"], []);
         CrlState.ConfigurationError = await Record.ExceptionAsync(() => config.ValidateCrlUrlsAsync()).ConfigureAwait(false);
     }
 

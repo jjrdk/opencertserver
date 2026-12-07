@@ -10,7 +10,7 @@ public class GetServerMetadataTool
     [McpServerTool(Name = "get_server_metadata", ReadOnly = true, Idempotent = true, Destructive = false)]
     [Description("Get CA server metadata including profiles, URLs, supported keys, and EST endpoints.")]
     public static async Task<McpServerMetadata> GetServerMetadata(
-        CaConfiguration caConfig,
+        IConfigureCa caConfig,
         IStoreCaProfiles profiles,
         IOptions<McpServerOptions> options,
         CancellationToken cancellationToken)
