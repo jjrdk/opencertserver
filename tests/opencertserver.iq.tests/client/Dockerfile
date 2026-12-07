@@ -11,7 +11,7 @@
 # and run each tool inside it via docker exec.
 # ---------------------------------------------------------------------------
 ARG PLATFORM=linux/amd64
-FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute AS client-base
+FROM --platform=${PLATFORM} mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute AS client-base
 
 # The runtime-deps image includes CA certificates, so apt can use HTTPS before
 # any packages are installed. Ubuntu's minimal image does not include them.
